@@ -1,0 +1,99 @@
+{
+  "name": "BRI · Alertas",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "20 8-22/2 * * *"
+            }
+          ]
+        }
+      },
+      "name": "Cada 2 horas (8am-10pm)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "id": "7aaea199-22e4-4c04-9a31-5cb8ff16e2be",
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "privateKey",
+        "command": "cd /opt/negocios/brigadas && node scripts/alertas.mjs",
+        "cwd": "/opt/negocios/brigadas"
+      },
+      "name": "Correr en el servidor",
+      "type": "n8n-nodes-base.ssh",
+      "typeVersion": 1,
+      "id": "12ca0039-fdd3-4a98-8e22-7d05679c66c0",
+      "position": [
+        260,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Lee la última línea del script (JSON). Si falló, lanza error:\n// así se dispara el flujo de errores de este negocio y te llega el aviso.\nconst salida = [];\nfor (const item of $input.all()) {\n  const { code, stdout = '', stderr = '' } = item.json;\n  const ultima = String(stdout).trim().split('\\n').pop() || '';\n  let r;\n  try { r = JSON.parse(ultima); }\n  catch { throw new Error(`El script no devolvió JSON (código ${code}). ${String(stderr).slice(-600)}`); }\n  if (code !== 0 || r.ok === false) {\n    throw new Error(`${r.motivo || JSON.stringify(r.errores || r).slice(0, 900)} ${String(stderr).slice(-300)}`.trim());\n  }\n  salida.push({ json: r });\n}\nreturn salida;"
+      },
+      "name": "Revisar resultado",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "id": "b6744b8a-50ba-4999-832e-d8d96e77d411",
+      "position": [
+        520,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## BRI · Alertas\nCada 2 horas revisa `reglas.json` y te manda a Telegram cada sugerencia con botones Sí / No. **No toca dinero**: eso solo pasa en *BRI · Alertas respuestas* cuando apruebas.\n\n**Al importar:** en cada nodo SSH elige la credencial **BRI · SSH**; en cada nodo de Telegram elige **BRI · Telegram** y cambia `TU_CHAT_ID`. En Settings del flujo elige **BRI · Errores** como *Error workflow*. Ponle la etiqueta **Brigadas**.",
+        "height": 260,
+        "width": 520
+      },
+      "id": "8883cb1c-fdf9-4a72-80dd-db9d6d8a81f0",
+      "name": "Nota",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Cada 2 horas (8am-10pm)": {
+      "main": [
+        [
+          {
+            "node": "Correr en el servidor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Correr en el servidor": {
+      "main": [
+        [
+          {
+            "node": "Revisar resultado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Mexico_City",
+    "saveManualExecutions": true
+  }
+}

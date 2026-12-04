@@ -1,0 +1,12 @@
+.env
+!.env.example
+node_modules/
+*.log
+negocios/brigadas/clips/*
+!negocios/brigadas/clips/.gitkeep
+negocios/brigadas/listos/*
+!negocios/brigadas/listos/.gitkeep
+negocios/brigadas/remotion/public/clips/
+negocios/brigadas/remotion/out/
+negocios/*/logs/
+.DS_Store

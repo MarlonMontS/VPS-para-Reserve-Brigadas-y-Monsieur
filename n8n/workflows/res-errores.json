@@ -1,0 +1,68 @@
+{
+  "name": "RES · Errores",
+  "nodes": [
+    {
+      "parameters": {},
+      "name": "Cuando falle un flujo",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "id": "945c4aac-f215-41c8-bc29-df7f0383e998",
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "TU_CHAT_ID",
+        "text": "=❌ {{ $json.workflow.name }} falló\nPaso: {{ $json.execution.lastNodeExecuted }}\n{{ $json.execution.error.message }}\n\n{{ $json.execution.url }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "name": "Avisar por Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "id": "11bd38c2-fb1e-4f46-a820-88c14aebcf6f",
+      "position": [
+        260,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## RES · Errores\nTe avisa por Telegram cuando falla cualquier flujo de Reserve. Asígnalo como *Error workflow* en la configuración de cada flujo RES.\n\n**Al importar:** elige la credencial **RES · Telegram**, cambia `TU_CHAT_ID` y ponle la etiqueta **Reserve**. No necesita estar activo.",
+        "height": 260,
+        "width": 520
+      },
+      "id": "81d9dc2b-bd8d-49f3-9e6f-0858866360b5",
+      "name": "Nota",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Cuando falle un flujo": {
+      "main": [
+        [
+          {
+            "node": "Avisar por Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Mexico_City",
+    "saveManualExecutions": true
+  }
+}

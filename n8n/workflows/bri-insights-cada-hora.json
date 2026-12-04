@@ -1,0 +1,99 @@
+{
+  "name": "BRI · Insights cada hora",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "5 * * * *"
+            }
+          ]
+        }
+      },
+      "name": "Cada hora",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "id": "67574edc-8641-4081-adbd-5a1cd1dfa86b",
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "privateKey",
+        "command": "cd /opt/negocios/brigadas && node scripts/insights.mjs",
+        "cwd": "/opt/negocios/brigadas"
+      },
+      "name": "Correr en el servidor",
+      "type": "n8n-nodes-base.ssh",
+      "typeVersion": 1,
+      "id": "d1a9137b-3517-4771-88db-76316f0c179f",
+      "position": [
+        260,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Lee la última línea del script (JSON). Si falló, lanza error:\n// así se dispara el flujo de errores de este negocio y te llega el aviso.\nconst salida = [];\nfor (const item of $input.all()) {\n  const { code, stdout = '', stderr = '' } = item.json;\n  const ultima = String(stdout).trim().split('\\n').pop() || '';\n  let r;\n  try { r = JSON.parse(ultima); }\n  catch { throw new Error(`El script no devolvió JSON (código ${code}). ${String(stderr).slice(-600)}`); }\n  if (code !== 0 || r.ok === false) {\n    throw new Error(`${r.motivo || JSON.stringify(r.errores || r).slice(0, 900)} ${String(stderr).slice(-300)}`.trim());\n  }\n  salida.push({ json: r });\n}\nreturn salida;"
+      },
+      "name": "Revisar resultado",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "id": "3083da69-7df1-4fe9-bd21-3ba774bc6ca2",
+      "position": [
+        520,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## BRI · Insights cada hora\nTrae de Meta gasto, resultados y costo por resultado de cada anuncio (hoy y ayer) y lo guarda en `bri_meta_insights`. Tu app de Lovable lee de ahí.\n\n**Al importar:** en cada nodo SSH elige la credencial **BRI · SSH**; en cada nodo de Telegram elige **BRI · Telegram** y cambia `TU_CHAT_ID`. En Settings del flujo elige **BRI · Errores** como *Error workflow*. Ponle la etiqueta **Brigadas**.",
+        "height": 260,
+        "width": 520
+      },
+      "id": "33db1aae-c0a4-40d0-bb5d-749c16a67068",
+      "name": "Nota",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Cada hora": {
+      "main": [
+        [
+          {
+            "node": "Correr en el servidor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Correr en el servidor": {
+      "main": [
+        [
+          {
+            "node": "Revisar resultado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Mexico_City",
+    "saveManualExecutions": true
+  }
+}

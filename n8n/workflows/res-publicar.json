@@ -1,0 +1,99 @@
+{
+  "name": "RES · Publicar",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 9,14,20 * * *"
+            }
+          ]
+        }
+      },
+      "name": "9am, 2pm y 8pm",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "id": "11d6b894-22ca-45fc-8783-c98d86790eba",
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "privateKey",
+        "command": "cd /opt/negocios/reserve && node scripts/publicar.mjs",
+        "cwd": "/opt/negocios/reserve"
+      },
+      "name": "Correr en el servidor",
+      "type": "n8n-nodes-base.ssh",
+      "typeVersion": 1,
+      "id": "7bfa19e8-419c-4f45-9cf2-41ecca59c7ec",
+      "position": [
+        260,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Lee la última línea del script (JSON). Si falló, lanza error:\n// así se dispara el flujo de errores de este negocio y te llega el aviso.\nconst salida = [];\nfor (const item of $input.all()) {\n  const { code, stdout = '', stderr = '' } = item.json;\n  const ultima = String(stdout).trim().split('\\n').pop() || '';\n  let r;\n  try { r = JSON.parse(ultima); }\n  catch { throw new Error(`El script no devolvió JSON (código ${code}). ${String(stderr).slice(-600)}`); }\n  if (code !== 0 || r.ok === false) {\n    throw new Error(`${r.motivo || JSON.stringify(r.errores || r).slice(0, 900)} ${String(stderr).slice(-300)}`.trim());\n  }\n  salida.push({ json: r });\n}\nreturn salida;"
+      },
+      "name": "Revisar resultado",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "id": "e6486472-bb6b-4a93-a959-2a9876d00b3d",
+      "position": [
+        520,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## RES · Publicar\nA las 9am, 2pm y 8pm publica los posts **aprobados** cuya hora ya llegó. Si alguno falla, se marca `error` y te llega el aviso de RES · Errores.\n\n**Al importar:** en cada nodo SSH elige la credencial **RES · SSH**; en cada nodo de Telegram elige **RES · Telegram** y cambia `TU_CHAT_ID`. En Settings del flujo elige **RES · Errores** como *Error workflow*. Ponle la etiqueta **Reserve**.",
+        "height": 260,
+        "width": 520
+      },
+      "id": "64cd081c-f8df-4cba-92b9-1ea2d99dbc0e",
+      "name": "Nota",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "9am, 2pm y 8pm": {
+      "main": [
+        [
+          {
+            "node": "Correr en el servidor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Correr en el servidor": {
+      "main": [
+        [
+          {
+            "node": "Revisar resultado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Mexico_City",
+    "saveManualExecutions": true
+  }
+}

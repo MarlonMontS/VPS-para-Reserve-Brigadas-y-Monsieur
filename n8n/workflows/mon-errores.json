@@ -1,0 +1,68 @@
+{
+  "name": "MON · Errores",
+  "nodes": [
+    {
+      "parameters": {},
+      "name": "Cuando falle un flujo",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "id": "71dd8e44-846a-465a-aa17-cf26edad9f00",
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "TU_CHAT_ID",
+        "text": "=❌ {{ $json.workflow.name }} falló\nPaso: {{ $json.execution.lastNodeExecuted }}\n{{ $json.execution.error.message }}\n\n{{ $json.execution.url }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "name": "Avisar por Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "id": "31010a60-ad5b-4e05-b031-9e7ad545b2c3",
+      "position": [
+        260,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## MON · Errores\nTe avisa por Telegram cuando falla cualquier flujo de Monsieur. Asígnalo como *Error workflow* en la configuración de cada flujo MON.\n\n**Al importar:** elige la credencial **MON · Telegram**, cambia `TU_CHAT_ID` y ponle la etiqueta **Monsieur**. No necesita estar activo.",
+        "height": 260,
+        "width": 520
+      },
+      "id": "cc2a8e91-c973-4c51-9ebc-6938cb95b20d",
+      "name": "Nota",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Cuando falle un flujo": {
+      "main": [
+        [
+          {
+            "node": "Avisar por Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Mexico_City",
+    "saveManualExecutions": true
+  }
+}

@@ -1,0 +1,184 @@
+{
+  "name": "BRI · Videos diarios",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyX",
+              "value": 5,
+              "unit": "minutes"
+            }
+          ]
+        },
+        "triggerOn": "specificFolder",
+        "folderToWatch": {
+          "__rl": true,
+          "value": "ID_DE_LA_CARPETA_Brigadas_Clips",
+          "mode": "id"
+        },
+        "event": "fileCreated",
+        "options": {}
+      },
+      "name": "Clip nuevo en Drive",
+      "type": "n8n-nodes-base.googleDriveTrigger",
+      "typeVersion": 1,
+      "id": "695d28d0-55d4-4622-b03a-e4312551b9c8",
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Del nombre del clip (2026-12-05_plantilla1.mp4) saca la fecha.\n// Si suben varios clips a la vez, renderiza cada fecha una sola vez.\nconst fechas = new Set();\nfor (const item of $input.all()) {\n  const m = /^(\\d{4}-\\d{2}-\\d{2})_/.exec(item.json.name || '');\n  if (m) fechas.add(m[1]);\n}\nreturn [...fechas].map((fecha) => ({ json: { fecha } }));"
+      },
+      "name": "Sacar fecha",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "id": "94df54d7-2a89-4bd8-b162-0f64e50c6e0a",
+      "position": [
+        260,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "privateKey",
+        "command": "=cd /opt/negocios/brigadas && scripts/videos-dia.sh {{ $json.fecha }}",
+        "cwd": "/opt/negocios/brigadas"
+      },
+      "name": "Renderizar",
+      "type": "n8n-nodes-base.ssh",
+      "typeVersion": 1,
+      "id": "14317b57-9e38-409e-9e26-88f9fdcf2b55",
+      "position": [
+        520,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Lee la última línea del script (JSON). Si falló, lanza error:\n// así se dispara el flujo de errores de este negocio y te llega el aviso.\nconst salida = [];\nfor (const item of $input.all()) {\n  const { code, stdout = '', stderr = '' } = item.json;\n  const ultima = String(stdout).trim().split('\\n').pop() || '';\n  let r;\n  try { r = JSON.parse(ultima); }\n  catch { throw new Error(`El script no devolvió JSON (código ${code}). ${String(stderr).slice(-600)}`); }\n  if (code !== 0 || r.ok === false) {\n    throw new Error(`${r.motivo || JSON.stringify(r.errores || r).slice(0, 900)} ${String(stderr).slice(-300)}`.trim());\n  }\n  salida.push({ json: r });\n}\nreturn salida;"
+      },
+      "name": "Revisar resultado",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "id": "2a910c28-8a3c-4905-a145-9c78bd0e5cc6",
+      "position": [
+        780,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Solo avisa cuando ya se hicieron los videos (no cuando faltan clips).\nreturn $input.all().filter((i) => i.json.completo);"
+      },
+      "name": "¿Ya están todos?",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "id": "318ea4d1-ea4d-481f-877c-f4f3ffb41c17",
+      "position": [
+        1040,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "TU_CHAT_ID",
+        "text": "=🎬 Brigadas: {{ $json.total }} videos del {{ $json.fecha }} listos en Drive → {{ $json.carpeta_drive }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "name": "Avisar por Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "id": "daca6363-4f68-4623-aef7-49bdcd0e1e0b",
+      "position": [
+        1300,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## BRI · Videos diarios\nCada 5 min revisa la carpeta **Brigadas / Clips** de Drive. Cuando ya están todos los clips del día (según la hoja de textos), renderiza los videos y los sube a **Brigadas / Listos**.\n\nEn el nodo de Drive elige la credencial **BRI · Google Drive** y la carpeta Clips.\n\n**Al importar:** en cada nodo SSH elige la credencial **BRI · SSH**; en cada nodo de Telegram elige **BRI · Telegram** y cambia `TU_CHAT_ID`. En Settings del flujo elige **BRI · Errores** como *Error workflow*. Ponle la etiqueta **Brigadas**.",
+        "height": 260,
+        "width": 520
+      },
+      "id": "4314a9dc-aa12-49ba-b5df-4646c243ef0f",
+      "name": "Nota",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Clip nuevo en Drive": {
+      "main": [
+        [
+          {
+            "node": "Sacar fecha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sacar fecha": {
+      "main": [
+        [
+          {
+            "node": "Renderizar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Renderizar": {
+      "main": [
+        [
+          {
+            "node": "Revisar resultado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Revisar resultado": {
+      "main": [
+        [
+          {
+            "node": "¿Ya están todos?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Ya están todos?": {
+      "main": [
+        [
+          {
+            "node": "Avisar por Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Mexico_City",
+    "saveManualExecutions": true
+  }
+}

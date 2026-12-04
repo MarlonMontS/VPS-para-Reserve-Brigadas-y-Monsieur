@@ -1,0 +1,127 @@
+{
+  "name": "RES · Fábrica semanal",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 21 * * 0"
+            }
+          ]
+        }
+      },
+      "name": "Domingo 9pm",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "id": "0be56233-d9d3-4c71-a17b-d0f3ba110cba",
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "privateKey",
+        "command": "cd /opt/negocios/reserve && node scripts/fabrica-semanal.mjs",
+        "cwd": "/opt/negocios/reserve"
+      },
+      "name": "Correr en el servidor",
+      "type": "n8n-nodes-base.ssh",
+      "typeVersion": 1,
+      "id": "3faac879-5087-434e-aa64-eeb85fedd2e6",
+      "position": [
+        260,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Lee la última línea del script (JSON). Si falló, lanza error:\n// así se dispara el flujo de errores de este negocio y te llega el aviso.\nconst salida = [];\nfor (const item of $input.all()) {\n  const { code, stdout = '', stderr = '' } = item.json;\n  const ultima = String(stdout).trim().split('\\n').pop() || '';\n  let r;\n  try { r = JSON.parse(ultima); }\n  catch { throw new Error(`El script no devolvió JSON (código ${code}). ${String(stderr).slice(-600)}`); }\n  if (code !== 0 || r.ok === false) {\n    throw new Error(`${r.motivo || JSON.stringify(r.errores || r).slice(0, 900)} ${String(stderr).slice(-300)}`.trim());\n  }\n  salida.push({ json: r });\n}\nreturn salida;"
+      },
+      "name": "Revisar resultado",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "id": "42685393-e86a-452b-a9be-a0ab2ce63884",
+      "position": [
+        520,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "TU_CHAT_ID",
+        "text": "=📝 Reserve: {{ $json.creados }} posts en borrador para la semana del {{ $json.semana }}. Revísalos y apruébalos.",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "name": "Avisar por Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "id": "ce300a6d-3c10-436d-8dca-0574b46323b0",
+      "position": [
+        780,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## RES · Fábrica semanal\nCada domingo a las 9pm Claude escribe los 21 posts de la semana siguiente y los guarda como **borrador** en `reserve_posts`.\n\n**Al importar:** en cada nodo SSH elige la credencial **RES · SSH**; en cada nodo de Telegram elige **RES · Telegram** y cambia `TU_CHAT_ID`. En Settings del flujo elige **RES · Errores** como *Error workflow*. Ponle la etiqueta **Reserve**.",
+        "height": 260,
+        "width": 520
+      },
+      "id": "43efcb32-1072-46cc-b6ec-964d9cb0f386",
+      "name": "Nota",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Domingo 9pm": {
+      "main": [
+        [
+          {
+            "node": "Correr en el servidor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Correr en el servidor": {
+      "main": [
+        [
+          {
+            "node": "Revisar resultado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Revisar resultado": {
+      "main": [
+        [
+          {
+            "node": "Avisar por Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Mexico_City",
+    "saveManualExecutions": true
+  }
+}
