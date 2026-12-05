@@ -32,7 +32,8 @@ export async function supabase(ruta, { method = 'GET', body, prefer } = {}) {
     method,
     headers: {
       apikey: key,
-      Authorization: `Bearer ${key}`,
+      // Las llaves nuevas (sb_secret_...) van solo en apikey; las viejas (JWT) también en Authorization.
+      ...(key.startsWith('eyJ') ? { Authorization: `Bearer ${key}` } : {}),
       'Content-Type': 'application/json',
       ...(prefer ? { Prefer: prefer } : {}),
     },
