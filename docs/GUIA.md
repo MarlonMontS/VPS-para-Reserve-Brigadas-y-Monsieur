@@ -124,8 +124,11 @@ No toca los `.env`, los clips ni los videos ya hechos.
    `n8n/workflows/` que empiezan con su prefijo (`res-`, `bri-`, `mon-`).
    Primero los de **Errores**.
 4. En cada flujo importado (lo dice su nota amarilla):
-   - elige la credencial SSH y la de Telegram con el prefijo correcto;
-   - cambia `TU_CHAT_ID` por tu id de Telegram (te lo da @userinfobot);
+   - elige la credencial SSH (y la de Telegram, si el flujo la pide) con el
+     prefijo correcto;
+   - si tiene `TU_CHAT_ID`, cámbialo por tu id de Telegram (te lo da
+     @userinfobot). Los flujos de Reserve no lo necesitan: avisan desde el
+     servidor con `scripts/avisar.mjs` y el token del `.env`;
    - Settings del flujo → *Error workflow* → el de Errores de su negocio;
    - ponle la etiqueta del negocio.
 5. Credenciales: siempre con prefijo. **RES · Telegram**, **BRI · Telegram**,
