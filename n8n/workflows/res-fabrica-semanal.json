@@ -51,24 +51,7 @@
     },
     {
       "parameters": {
-        "chatId": "TU_CHAT_ID",
-        "text": "=📝 Reserve: {{ $json.creados }} posts en borrador para la semana del {{ $json.semana }}. Revísalos y apruébalos.",
-        "additionalFields": {
-          "appendAttribution": false
-        }
-      },
-      "name": "Avisar por Telegram",
-      "type": "n8n-nodes-base.telegram",
-      "typeVersion": 1.2,
-      "id": "ce300a6d-3c10-436d-8dca-0574b46323b0",
-      "position": [
-        780,
-        300
-      ]
-    },
-    {
-      "parameters": {
-        "content": "## RES · Fábrica semanal\nCada domingo a las 9pm Claude escribe los 21 posts de la semana siguiente y los guarda como **borrador** en `reserve_posts`.\n\n**Al importar:** en cada nodo SSH elige la credencial **RES · SSH**; en cada nodo de Telegram elige **RES · Telegram** y cambia `TU_CHAT_ID`. En Settings del flujo elige **RES · Errores** como *Error workflow*. Ponle la etiqueta **Reserve**.",
+        "content": "## RES · Fábrica semanal\nCada domingo a las 9pm Claude escribe los 21 posts de la semana siguiente y los guarda como **borrador** en `reserve_posts`. Luego te avisa por Telegram (desde el servidor, con `scripts/avisar.mjs`).\n\n**Al importar:** en cada nodo SSH elige la credencial **RES · SSH**. En Settings del flujo elige **RES · Errores** como *Error workflow*. Ponle la etiqueta **Reserve**.",
         "height": 260,
         "width": 520
       },
@@ -79,6 +62,34 @@
       "position": [
         0,
         0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Arma el texto del aviso y lo pasa en base64 al servidor (sin problemas de comillas).\nreturn $input.all().map((item) => {\n  const j = item.json;\n  const texto = `📝 Reserve: ${j.creados} posts en borrador para la semana del ${j.semana}.` + (j.sin_fotos ? `\\n⚠️ ${j.sin_fotos} sin fotos.` : '') + (j.framer && j.framer.ok === false ? `\\n⚠️ Framer no se sincronizó: ${j.framer.error ?? ''}` : '') + `\\nRevísalos y apruébalos.`;\n  return { json: { b64: Buffer.from(texto, 'utf8').toString('base64') } };\n});"
+      },
+      "name": "Armar aviso",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "id": "6f6b2504-aedc-4f19-952c-ce759e47a0aa",
+      "position": [
+        780,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "privateKey",
+        "command": "=cd /opt/negocios/reserve && node scripts/avisar.mjs {{ $json.b64 }}",
+        "cwd": "/opt/negocios/reserve"
+      },
+      "name": "Avisar por Telegram",
+      "type": "n8n-nodes-base.ssh",
+      "typeVersion": 1,
+      "id": "f2a7076e-51ca-49d0-b701-093485b5efe7",
+      "position": [
+        1040,
+        300
       ]
     }
   ],
@@ -106,6 +117,17 @@
       ]
     },
     "Revisar resultado": {
+      "main": [
+        [
+          {
+            "node": "Armar aviso",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Armar aviso": {
       "main": [
         [
           {

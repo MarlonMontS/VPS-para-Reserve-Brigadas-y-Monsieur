@@ -14,24 +14,7 @@
     },
     {
       "parameters": {
-        "chatId": "TU_CHAT_ID",
-        "text": "=❌ {{ $json.workflow.name }} falló\nPaso: {{ $json.execution.lastNodeExecuted }}\n{{ $json.execution.error.message }}\n\n{{ $json.execution.url }}",
-        "additionalFields": {
-          "appendAttribution": false
-        }
-      },
-      "name": "Avisar por Telegram",
-      "type": "n8n-nodes-base.telegram",
-      "typeVersion": 1.2,
-      "id": "11bd38c2-fb1e-4f46-a820-88c14aebcf6f",
-      "position": [
-        260,
-        300
-      ]
-    },
-    {
-      "parameters": {
-        "content": "## RES · Errores\nTe avisa por Telegram cuando falla cualquier flujo de Reserve. Asígnalo como *Error workflow* en la configuración de cada flujo RES.\n\n**Al importar:** elige la credencial **RES · Telegram**, cambia `TU_CHAT_ID` y ponle la etiqueta **Reserve**. No necesita estar activo.",
+        "content": "## RES · Errores\nTe avisa por Telegram cuando falla cualquier flujo de Reserve. Asígnalo como *Error workflow* en la configuración de cada flujo RES.\n\nEl aviso sale desde el servidor (`scripts/avisar.mjs`) con el bot de Reserve; el token vive solo en el `.env`.\n\n**Al importar:** en el nodo SSH elige **RES · SSH** y ponle la etiqueta **Reserve**. No necesita estar activo.",
         "height": 260,
         "width": 520
       },
@@ -43,10 +26,49 @@
         0,
         0
       ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Arma el texto del aviso y lo pasa en base64 al servidor (sin problemas de comillas).\nreturn $input.all().map((item) => {\n  const j = item.json;\n  const texto = `❌ ${j.workflow?.name ?? 'Un flujo'} falló\\nPaso: ${j.execution?.lastNodeExecuted ?? '?'}\\n${j.execution?.error?.message ?? ''}\\n\\n${j.execution?.url ?? ''}`;\n  return { json: { b64: Buffer.from(texto, 'utf8').toString('base64') } };\n});"
+      },
+      "name": "Armar aviso",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "id": "4562e8c9-cf39-4b75-88fb-c0efd3c50ed3",
+      "position": [
+        260,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "privateKey",
+        "command": "=cd /opt/negocios/reserve && node scripts/avisar.mjs {{ $json.b64 }}",
+        "cwd": "/opt/negocios/reserve"
+      },
+      "name": "Avisar por Telegram",
+      "type": "n8n-nodes-base.ssh",
+      "typeVersion": 1,
+      "id": "3cb936eb-99fa-48c2-9b21-4d56d632ff58",
+      "position": [
+        520,
+        300
+      ]
     }
   ],
   "connections": {
     "Cuando falle un flujo": {
+      "main": [
+        [
+          {
+            "node": "Armar aviso",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Armar aviso": {
       "main": [
         [
           {
