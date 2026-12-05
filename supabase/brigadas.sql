@@ -62,6 +62,7 @@ create policy "app lee sugerencias" on public.bri_sugerencias for select to auth
 
 -- Permisos explícitos (los proyectos nuevos de Supabase ya no los dan solos):
 -- el servidor escribe con la service_role key; la app solo lee con sesión.
+revoke all on public.bri_meta_insights, public.bri_sugerencias, public.bri_campanas_dia from anon, authenticated;
 grant usage on schema public to service_role, authenticated;
 grant select, insert, update, delete on public.bri_meta_insights, public.bri_sugerencias to service_role;
 grant select on public.bri_campanas_dia to service_role, authenticated;

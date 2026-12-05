@@ -38,5 +38,6 @@ alter table public.reserve_posts enable row level security;
 
 -- Permisos explícitos (los proyectos nuevos de Supabase ya no los dan solos):
 -- el servidor escribe con la service_role key; nadie más.
+revoke all on public.reserve_posts from anon, authenticated;
 grant usage on schema public to service_role;
 grant select, insert, update, delete on public.reserve_posts to service_role;
