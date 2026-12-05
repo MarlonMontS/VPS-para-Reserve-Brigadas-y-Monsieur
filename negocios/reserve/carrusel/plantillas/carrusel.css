@@ -1,0 +1,164 @@
+/* Sistema visual de Reserve para carruseles 4:5 (1080x1350).
+   Medidas tomadas del DOM de los diseños reales de Canva — ver DISENO.md.
+
+   SUSTITUCIÓN DE FUENTE ACTIVA:
+   El display real es "The Seasons" (licencia de My Creative Land, ~$70 USD).
+   Mientras no esté comprada se usa Playfair Display, la más cercana disponible
+   libre. Al comprarla: agrega los archivos a fuentes/, declara el @font-face y
+   cambia --f-display. No hay que tocar nada más. */
+
+:root {
+  --f-display: "Playfair Display", "The Seasons", serif;
+  --f-texto: "Libre Baskerville", Georgia, serif;
+
+  --c-texto: #FFFFFF;
+  --c-negro: #000000;
+
+  /* Portada */
+  --fs-portada-1: 60px;
+  --fs-portada-2: 72px;
+  --fs-leyenda: 28px;
+
+  /* Placa de nombre sobre foto */
+  --fs-placa-1: 64px;
+  --fs-placa-2: 52px;
+
+  /* Slide de item (plantillas B y C) */
+  --fs-item: 44px;
+  --fs-item-sub: 34px;
+
+
+  /* Sombra suave. NO está en el original: es seguro de legibilidad para cuando
+     el texto cae sobre una zona clara de la foto. Ponla en `none` para máxima
+     fidelidad si controlas la foto. */
+  --ancho: 1080px;
+  --alto: 1350px;
+  --leyenda-abajo: 88px;
+
+  --velo: 0.42;
+  --velo-leyenda: 0.58;
+  --sombra: 0 2px 14px rgba(0, 0, 0, 0.38);
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+  width: var(--ancho);
+  height: var(--alto);
+  overflow: hidden;
+  background: var(--c-negro);
+  color: var(--c-texto);
+  -webkit-font-smoothing: antialiased;
+}
+
+.slide { position: relative; width: var(--ancho); height: var(--alto); overflow: hidden; }
+
+/* --- Fotos --- */
+/* minmax(0, 1fr) y NO 1fr.
+   El mínimo automático de una fila de grid es el tamaño intrínseco de su
+   contenido, y el de una <img> es su alto natural escalado al ancho. Con dos
+   fotos VERTICALES cada fila reclamaba ~1350px en un lienzo de 1350: la
+   primera ocupaba todo el slide y la segunda quedaba fuera del borde,
+   invisible. Con fotos horizontales las dos alturas cabían y 1fr sí repartía,
+   así que el fallo solo salía en algunas piezas y pasó inadvertido hasta el
+   2026-09-04. minmax(0, ...) borra ese mínimo. */
+.fotos { position: absolute; inset: 0; display: grid; }
+.fotos.una { grid-template-rows: minmax(0, 1fr); }
+.fotos.dos { grid-template-rows: repeat(2, minmax(0, 1fr)); }
+.fotos.tres { grid-template-rows: repeat(3, minmax(0, 1fr)); }
+.fotos img { width: 100%; height: 100%; min-height: 0; object-fit: cover; display: block; }
+
+/* --- Bloque de texto centrado sobre la costura ---
+   El recurso característico del sistema: con dos fotos apiladas el texto queda
+   centrado en el alto total, es decir justo encima de la unión. */
+.centro {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 0 90px;
+  text-shadow: var(--sombra);
+}
+
+/* Velo de legibilidad.
+   Los diseños originales no lo traen porque las fotos se elegían a mano y el
+   texto siempre caía sobre una zona oscura. Al automatizar la selección de foto
+   eso deja de estar garantizado: sobre una fachada clara el texto blanco
+   desaparece. Es un óvalo muy suave centrado en el bloque de texto — invisible
+   sobre foto oscura, salva la foto clara. Quítalo poniendo --velo en 0. */
+.centro::before {
+  content: "";
+  position: absolute;
+  left: 50%; top: 50%;
+  transform: translate(-50%, -50%);
+  width: 130%; height: 46%;
+  background: radial-gradient(ellipse at center, rgba(0,0,0,var(--velo)) 0%, rgba(0,0,0,0) 72%);
+  pointer-events: none;
+}
+.centro > * { position: relative; }
+
+/* El patrón de marca: sustantivo en redonda, modificador en cursiva. */
+.linea-1 { font-family: var(--f-display); font-weight: 400; font-style: normal; line-height: 1.15; }
+.linea-2 { font-family: var(--f-display); font-weight: 400; font-style: italic; line-height: 1.15; }
+
+.portada .linea-1 { font-size: var(--fs-portada-1); }
+.portada .linea-2 { font-size: var(--fs-portada-2); }
+
+.placa .linea-1 { font-size: var(--fs-placa-1); }
+.placa .linea-2 { font-size: var(--fs-placa-2); margin-top: 4px; }
+
+.item .linea-1 {
+  font-size: var(--fs-item);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.item .linea-2 { font-size: var(--fs-item-sub); font-style: normal; margin-top: 10px; }
+
+.leyenda {
+  position: absolute;
+  left: 0; right: 0;
+  bottom: var(--leyenda-abajo);
+  text-align: center;
+  font-family: var(--f-display);
+  font-style: italic;
+  font-size: var(--fs-leyenda);
+  text-shadow: var(--sombra);
+  padding: 26px 0;
+  /* Mismo seguro de legibilidad que el bloque central: una banda muy suave que
+     no se ve sobre foto oscura y salva la foto clara. */
+  background: radial-gradient(ellipse at center, rgba(0,0,0,var(--velo-leyenda)) 0%, rgba(0,0,0,0) 70%);
+}
+
+/* --- Formato vertical 9:16 (1080x1920) para TikTok y Reels ---
+   Mismo ancho, así que la tipografía no cambia. Lo que sí cambia es dónde puede
+   ir el texto: TikTok encima su propia interfaz sobre el video — el copy y los
+   botones ocupan aproximadamente el 20% inferior y una franja a la derecha.
+   Por eso la leyenda sube bastante y el bloque central se recorre hacia arriba:
+   si se dejan donde van en 4:5, la interfaz de TikTok los tapa. */
+body[data-formato="vertical"] {
+  --alto: 1920px;
+  --leyenda-abajo: 430px;
+}
+body[data-formato="vertical"] .centro {
+  /* Sube el bloque al centro óptico de la zona visible, no del lienzo. */
+  padding-bottom: 300px;
+}
+
+/* --- Formato historia 9:16 (1080x1920) para Instagram Stories ---
+   Mismo lienzo que TikTok, pero las zonas prohibidas son otras: Instagram pone
+   el avatar y la barra de progreso arriba (~250 px) y la barra de "responder"
+   abajo (~250 px). Todo el texto vive entre esas dos franjas.
+
+   Ojo: la API de Publer NO permite poner sticker de link en historias. La
+   historia no genera clics — genera recordación. Por eso cierra nombrando el
+   sitio en texto, no invitando a deslizar hacia arriba. */
+body[data-formato="historia"] {
+  --alto: 1920px;
+  --leyenda-abajo: 330px;
+}
+body[data-formato="historia"] .centro {
+  padding-bottom: 180px;
+}
