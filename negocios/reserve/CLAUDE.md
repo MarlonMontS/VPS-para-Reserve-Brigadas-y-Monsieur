@@ -9,7 +9,10 @@ existen para esta carpeta.
 Plataforma de reservas de venues en México (reserve.mx).
 
 ## Tono en redes
-<!-- TODO Marlon: ajusta con ejemplos reales de posts que te gustaron. -->
+La referencia principal son los posts reales de Instagram y TikTok de Reserve:
+la fábrica te los pasa cada semana (scripts/estilo-redes.mjs). Imita su estilo
+exacto en cada red. Si chocan con las reglas de tono de abajo, ganan los posts
+reales. Estas reglas aplican cuando no hay ejemplos:
 - Español de México, cercano, sin sonar a anuncio.
 - Frases cortas. Un emoji como máximo por párrafo.
 - Siempre termina con una llamada a reservar en reserve.mx.
@@ -22,7 +25,12 @@ Plataforma de reservas de venues en México (reserve.mx).
 - No uses el nombre de un venue que no esté en la lista que te pasan.
 
 ## Cómo está armado
-- `scripts/fabrica-semanal.mjs`: genera los 21 posts de la semana como borrador.
+- `scripts/venues-framer.mjs`: copia los venues publicados de Framer (colección
+  "Listing Detail") a la tabla `venues` de Supabase, con sus fotos.
+- `scripts/fabrica-semanal.mjs`: sincroniza Framer y genera los 21 posts de la
+  semana como borrador. Cada post es de un venue real y lleva sus fotos.
+- `scripts/estilo-redes.mjs`: lee los últimos posts reales de Instagram (Meta) y
+  TikTok (Ayrshare) para copiar su estilo.
 - `scripts/publicar.mjs`: publica los aprobados cuya hora ya llegó.
 - Datos en Supabase, tabla `reserve_posts`. Llaves en `.env` (nunca lo leas ni
   lo copies a otro lado).

@@ -25,6 +25,11 @@ for n in "${NEGOCIOS[@]}"; do
   chmod 640 "$BASE/$n/.env"
 done
 
+if [[ -f "$BASE/reserve/package.json" ]]; then
+  info "Instalando dependencias de Reserve (Framer)"
+  sudo -u reserve -H bash -c "cd '$BASE/reserve' && npm ci --no-audit --no-fund --omit=dev"
+fi
+
 if [[ -f "$BASE/brigadas/remotion/package.json" ]]; then
   info "Instalando dependencias de Remotion (brigadas)"
   sudo -u brigadas -H bash -c "cd '$BASE/brigadas/remotion' && npm install --no-audit --no-fund && npx remotion browser ensure"

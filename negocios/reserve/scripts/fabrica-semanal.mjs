@@ -5,12 +5,22 @@
 //   node scripts/fabrica-semanal.mjs 2026-12-07 # semana que empieza ese lunes
 //   node scripts/fabrica-semanal.mjs --prueba   # no guarda nada, solo imprime
 //   node scripts/fabrica-semanal.mjs --forzar   # aunque la semana ya tenga posts
-import { cargarEnv, env, supabase, claude, extraerJson, salir } from './lib.mjs';
+//   node scripts/fabrica-semanal.mjs --sin-framer  # no sincroniza venues antes
+//
+// Antes de escribir, copia los venues de Framer a Supabase (venues-framer.mjs).
+// Cada post es de un venue real y lleva sus fotos de Framer en media_urls.
+// Mientras no haya videos, solo hace posts y carruseles.
+// También lee los últimos posts reales de Instagram y TikTok (estilo-redes.mjs)
+// para que los copys nuevos suenen y se vean igual que la cuenta.
+import { cargarEnv, supabase, claude, extraerJson, salir } from './lib.mjs';
+import { sincronizarVenues } from './venues-framer.mjs';
+import { ejemplosDeEstilo, resumenEstilo } from './estilo-redes.mjs';
 
 cargarEnv();
 const args = process.argv.slice(2);
 const PRUEBA = args.includes('--prueba');
 const FORZAR = args.includes('--forzar');
+const SIN_FRAMER = args.includes('--sin-framer');
 const FRANJAS = ['09:00', '14:00', '20:00'];
 const REDES = ['instagram', 'facebook', 'tiktok'];
 const FORMATOS = ['carrusel', 'reel', 'post'];
@@ -38,28 +48,47 @@ function franjasDeLaSemana(lunes) {
 async function venues() {
   const tabla = process.env.RESERVE_VENUES_TABLE || 'venues';
   try {
-    return await supabase(`${tabla}?select=*&limit=200`);
+    return await supabase(`${tabla}?select=nombre,slug,fotos,datos&activo=is.true&order=nombre.asc&limit=1000`);
   } catch (e) {
     console.error(`No pude leer la tabla ${tabla}: ${e.message}`);
     return [];
   }
 }
 
-function validar(post, fecha_hora) {
+const normalizar = (t) =>
+  String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
+// Fotos del venue para el post: carrusel = hasta 10; post = 1. Va rotando la
+// foto de portada para que el mismo venue no salga siempre con la misma.
+function fotosPara(venue, formato, giro) {
+  const fotos = venue?.fotos ?? [];
+  if (!fotos.length) return [];
+  const rotadas = fotos.map((_, i) => fotos[(i + giro) % fotos.length]);
+  return formato === 'carrusel' ? rotadas.slice(0, 10) : rotadas.slice(0, 1);
+}
+
+function validar(post, fecha_hora, indice, conFotos, buscarVenue) {
   const red = REDES.includes(post.red) ? post.red : 'instagram';
   let formato = FORMATOS.includes(post.formato) ? post.formato : 'post';
-  if (red === 'tiktok') formato = 'reel'; // TikTok solo acepta video
+  const venue = buscarVenue(post.venue);
+  if (conFotos) {
+    // Solo hay fotos: nada de reels. TikTok va como carrusel de fotos.
+    if (formato === 'reel' || red === 'tiktok') formato = 'carrusel';
+    if (formato === 'carrusel' && (venue?.fotos?.length ?? 0) < 2) formato = 'post';
+  } else if (red === 'tiktok') {
+    formato = 'reel'; // sin fotos, TikTok queda como idea de video
+  }
   const copy = String(post.copy ?? '').trim();
   if (!copy) throw new Error(`Post sin copy para ${fecha_hora}`);
   return {
     fecha_hora,
     red,
     formato,
-    venue: String(post.venue ?? '').trim() || null,
+    venue: venue?.nombre ?? (String(post.venue ?? '').trim() || null),
     copy,
     hook: String(post.hook ?? '').trim() || null,
     idea_visual: String(post.idea_visual ?? '').trim() || null,
-    media_urls: [],
+    media_urls: fotosPara(venue, formato, indice),
     estado: 'borrador',
   };
 }
@@ -75,21 +104,73 @@ if (!PRUEBA && !FORZAR) {
   if (ya.length) salir({ ok: false, motivo: `La semana del ${lunes} ya tiene posts. Usa --forzar.` }, 1);
 }
 
+let framer = null;
+if (!SIN_FRAMER && process.env.FRAMER_API_KEY) {
+  try {
+    framer = { ok: true, ...(await sincronizarVenues()) };
+  } catch (e) {
+    framer = { ok: false, motivo: e.message }; // sigue con los venues que ya hay en Supabase
+    console.error(`No pude sincronizar Framer: ${e.message}`);
+  }
+}
+
+const estilo = await ejemplosDeEstilo();
+const ejemplosTexto = ['instagram', 'tiktok']
+  .filter((red) => estilo[red]?.posts?.length)
+  .map((red) => `### ${red} (del más reciente al más viejo)\n${JSON.stringify(estilo[red].posts).slice(0, 25000)}`)
+  .join('\n\n');
+
 const listaVenues = await venues();
+const conFotos = listaVenues.some((v) => v.fotos?.length);
+const indiceVenues = new Map();
+for (const v of listaVenues) {
+  for (const k of [v.nombre, v.slug]) if (k) indiceVenues.set(normalizar(k), v);
+}
+const buscarVenue = (nombre) => indiceVenues.get(normalizar(nombre)) ?? null;
+
+// Para el prompt: solo lo útil y recortado (sin links de fotos).
+const paraPrompt = listaVenues
+  .filter((v) => !conFotos || v.fotos?.length)
+  .map((v) => {
+    const datos = Object.fromEntries(Object.entries(v.datos ?? {}).filter(([, x]) => x !== v.nombre));
+    return { nombre: v.nombre, fotos: v.fotos?.length ?? 0, ...datos };
+  });
+const textoVenues = JSON.stringify(paraPrompt).slice(0, 60000);
+
 const prompt = `Escribe los posts de redes sociales de Reserve para la semana del ${lunes} al ${domingo}.
 Son exactamente ${franjas.length} posts, uno por franja, en este orden:
 ${franjas.map((f, i) => `${i + 1}. ${f}`).join('\n')}
 
-Venues disponibles (usa solo estos; reparte para no repetir el mismo venue el mismo día):
-${JSON.stringify(listaVenues).slice(0, 60000) || '[] (no hay lista: habla de Reserve en general)'}
+${paraPrompt.length
+  ? `Venues disponibles (usa solo estos y solo sus datos; no repitas venue en la semana si alcanzan):\n${textoVenues}`
+  : 'No hay lista de venues: habla de Reserve en general.'}
 
-Reglas:
+${ejemplosTexto
+  ? `Así escribe Reserve en sus redes hoy (posts reales publicados). Es la referencia de estilo:
+${ejemplosTexto}
+
+Estilo (lo más importante):
+- Imita EXACTAMENTE el estilo de esos posts en cada red: largo del copy, estructura,
+  saltos de línea, uso y cantidad de emojis, mayúsculas, signos, forma de la llamada
+  a la acción y cantidad y tipo de hashtags. Que nadie note que no los escribió el equipo.
+- Fíjate más en los que tienen más likes, vistas o comentarios.
+- Si el estilo de los ejemplos choca con las reglas de tono de CLAUDE.md, gana el de los
+  ejemplos. Las reglas de datos de CLAUDE.md (no inventar precios, horarios ni venues,
+  no mencionar a la competencia) siempre se respetan.
+- No copies frases enteras de los ejemplos: el estilo sí, el texto no.
+
+`
+  : ''}Reglas:
 - Sigue el tono y las reglas de CLAUDE.md.
-- Reparte las redes en la semana: instagram, facebook y tiktok. tiktok siempre es "reel".
-- formato: "carrusel", "reel" o "post".
+- Reparte las redes en la semana: instagram, facebook y tiktok.
+${conFotos
+  ? `- Cada post es de UN venue de la lista: en "venue" pon su "nombre" exacto.
+- Solo hay fotos (no hay video): formato "carrusel" (venues con 2 fotos o más) o "post".
+- idea_visual: qué foto del venue conviene de portada y qué texto encima, si lleva.`
+  : `- tiktok siempre es "reel". formato: "carrusel", "reel" o "post".
+- idea_visual: qué imágenes o tomas necesita el diseño, en una o dos frases.`}
 - copy: texto final listo para publicar, con hashtags al final.
 - hook: la primera frase o el texto de portada (máx. 10 palabras).
-- idea_visual: qué imágenes o tomas necesita el diseño, en una o dos frases.
 
 Responde SOLO con un arreglo JSON de ${franjas.length} objetos con las llaves
 "fecha_hora", "red", "formato", "venue", "hook", "copy", "idea_visual". Sin texto extra.`;
@@ -98,8 +179,9 @@ const respuesta = extraerJson(claude(prompt));
 if (!Array.isArray(respuesta) || respuesta.length < franjas.length) {
   salir({ ok: false, motivo: `Claude devolvió ${respuesta?.length ?? 0} posts en vez de ${franjas.length}` }, 1);
 }
-const posts = franjas.map((f, i) => validar(respuesta[i], f));
+const posts = franjas.map((f, i) => validar(respuesta[i], f, i, conFotos, buscarVenue));
+const sinFotos = posts.filter((p) => !p.media_urls.length).length;
 
-if (PRUEBA) salir({ ok: true, prueba: true, semana: lunes, posts });
+if (PRUEBA) salir({ ok: true, prueba: true, semana: lunes, framer, estilo: resumenEstilo(estilo), sin_fotos: sinFotos, posts });
 await supabase('reserve_posts', { method: 'POST', body: posts, prefer: 'return=minimal' });
-salir({ ok: true, semana: lunes, creados: posts.length });
+salir({ ok: true, semana: lunes, creados: posts.length, sin_fotos: sinFotos, framer, estilo: resumenEstilo(estilo) });

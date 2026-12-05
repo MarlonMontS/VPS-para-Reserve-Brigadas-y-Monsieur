@@ -72,11 +72,16 @@ async function publicarFacebook(post) {
 
 // ---------------------------------------------------------------- TikTok
 // Mientras TikTok no apruebe tu app, se publica a través de Ayrshare.
+// Video: un solo archivo. Fotos: carrusel de fotos de TikTok (hasta 35).
 async function publicarTiktok(post) {
+  const video = post.formato === 'reel' || esVideo(post.media_urls[0]);
+  const cuerpo = video
+    ? { post: post.copy, platforms: ['tiktok'], mediaUrls: post.media_urls.slice(0, 1), isVideo: true }
+    : { post: post.copy, platforms: ['tiktok'], mediaUrls: post.media_urls.slice(0, 35) };
   const r = await fetch(`${process.env.AYRSHARE_URL || 'https://api.ayrshare.com'}/api/post`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${env('AYRSHARE_API_KEY')}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ post: post.copy, platforms: ['tiktok'], mediaUrls: post.media_urls.slice(0, 1), isVideo: true }),
+    body: JSON.stringify(cuerpo),
   });
   const json = await r.json();
   if (!r.ok || json.status === 'error') throw new Error(`Ayrshare: ${JSON.stringify(json.errors ?? json).slice(0, 300)}`);

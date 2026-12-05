@@ -41,3 +41,21 @@ alter table public.reserve_posts enable row level security;
 revoke all on public.reserve_posts from anon, authenticated;
 grant usage on schema public to service_role;
 grant select, insert, update, delete on public.reserve_posts to service_role;
+
+-- Venues: copia de la colección "Listing Detail" de Framer. La llena
+-- scripts/venues-framer.mjs (la fábrica lo corre cada semana). No la edites a
+-- mano: lo que cambies aquí se pisa en la siguiente sincronización.
+create table if not exists public.venues (
+  id                  text primary key,                    -- id del item en Framer
+  slug                text,
+  nombre              text not null,
+  fotos               text[] not null default '{}',        -- links públicos de Framer
+  datos               jsonb not null default '{}',         -- descripción, ciudad, etc.
+  activo              boolean not null default true,       -- false si ya no está publicado
+  actualizado_framer  timestamptz,
+  sincronizado        timestamptz not null default now()
+);
+
+alter table public.venues enable row level security;
+revoke all on public.venues from anon, authenticated;
+grant select, insert, update, delete on public.venues to service_role;
