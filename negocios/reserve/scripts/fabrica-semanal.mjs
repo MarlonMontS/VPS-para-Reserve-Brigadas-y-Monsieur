@@ -58,10 +58,14 @@ async function venues() {
 const normalizar = (t) =>
   String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 
+// Instagram solo acepta JPG por API: las .webp y .png de Framer no se usan.
+const esJpg = (url) => /\.jpe?g(\?|$)/i.test(url);
+const fotosAptas = (venue) => (venue?.fotos ?? []).filter(esJpg);
+
 // Fotos del venue para el post: carrusel = hasta 10; post = 1. Va rotando la
 // foto de portada para que el mismo venue no salga siempre con la misma.
 function fotosPara(venue, formato, giro) {
-  const fotos = venue?.fotos ?? [];
+  const fotos = fotosAptas(venue);
   if (!fotos.length) return [];
   const rotadas = fotos.map((_, i) => fotos[(i + giro) % fotos.length]);
   return formato === 'carrusel' ? rotadas.slice(0, 10) : rotadas.slice(0, 1);
@@ -74,7 +78,7 @@ function validar(post, fecha_hora, indice, conFotos, buscarVenue) {
   if (conFotos) {
     // Solo hay fotos: nada de reels. TikTok va como carrusel de fotos.
     if (formato === 'reel' || red === 'tiktok') formato = 'carrusel';
-    if (formato === 'carrusel' && (venue?.fotos?.length ?? 0) < 2) formato = 'post';
+    if (formato === 'carrusel' && fotosAptas(venue).length < 2) formato = 'post';
   } else if (red === 'tiktok') {
     formato = 'reel'; // sin fotos, TikTok queda como idea de video
   }
@@ -121,7 +125,7 @@ const ejemplosTexto = ['instagram', 'tiktok']
   .join('\n\n');
 
 const listaVenues = await venues();
-const conFotos = listaVenues.some((v) => v.fotos?.length);
+const conFotos = listaVenues.some((v) => fotosAptas(v).length);
 const indiceVenues = new Map();
 for (const v of listaVenues) {
   for (const k of [v.nombre, v.slug]) if (k) indiceVenues.set(normalizar(k), v);
@@ -130,10 +134,10 @@ const buscarVenue = (nombre) => indiceVenues.get(normalizar(nombre)) ?? null;
 
 // Para el prompt: solo lo útil y recortado (sin links de fotos).
 const paraPrompt = listaVenues
-  .filter((v) => !conFotos || v.fotos?.length)
+  .filter((v) => !conFotos || fotosAptas(v).length)
   .map((v) => {
     const datos = Object.fromEntries(Object.entries(v.datos ?? {}).filter(([, x]) => x !== v.nombre));
-    return { nombre: v.nombre, fotos: v.fotos?.length ?? 0, ...datos };
+    return { nombre: v.nombre, fotos: fotosAptas(v).length, ...datos };
   });
 const textoVenues = JSON.stringify(paraPrompt).slice(0, 60000);
 
