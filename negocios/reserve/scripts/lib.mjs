@@ -45,11 +45,12 @@ export async function supabase(ruta, { method = 'GET', body, prefer } = {}) {
 }
 
 // Llamada a la Graph API de Meta. params va como formulario (POST) o query (GET).
-export async function graph(ruta, params = {}, method = 'GET') {
+// token: opcional, para usar el token de la página en vez de META_TOKEN.
+export async function graph(ruta, params = {}, method = 'GET', token = env('META_TOKEN')) {
   const v = env('META_API_VERSION', 'v21.0');
   const base = process.env.META_GRAPH_URL || 'https://graph.facebook.com'; // se cambia solo para pruebas
   const url = new URL(`${base}/${v}/${ruta}`);
-  const datos = new URLSearchParams({ access_token: env('META_TOKEN') });
+  const datos = new URLSearchParams({ access_token: token });
   for (const [k, val] of Object.entries(params)) {
     datos.set(k, typeof val === 'string' ? val : JSON.stringify(val));
   }
