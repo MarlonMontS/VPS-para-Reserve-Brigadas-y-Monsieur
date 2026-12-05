@@ -64,3 +64,13 @@ create table if not exists public.venues (
 alter table public.venues enable row level security;
 revoke all on public.venues from anon, authenticated;
 grant select, insert, update, delete on public.venues to service_role;
+
+-- Fotos que Marlon quitó desde Telegram: la fábrica ya no las usa.
+create table if not exists public.fotos_excluidas (
+  url     text primary key,             -- link de Framer sin parámetros (?scale-down-to=...)
+  venue   text,
+  creado  timestamptz not null default now()
+);
+alter table public.fotos_excluidas enable row level security;
+revoke all on public.fotos_excluidas from anon, authenticated;
+grant select, insert, update, delete on public.fotos_excluidas to service_role;

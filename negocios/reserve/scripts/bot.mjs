@@ -3,6 +3,7 @@
 // a @reservemx_avisos_bot. Solo obedece a TELEGRAM_CHAT_ID.
 //
 //   Botones de cada post: ✅ Aprobar · ❌ Descartar · ✏️ Pedir cambio · 🖼 Ver fotos
+//   Contestar "quitar" a una foto de "Ver fotos": la quita del post y de semanas futuras.
 //   Comandos: /pendientes (reenvía los borradores) · /ayuda
 //
 // Ver qué está haciendo:  sudo journalctl -u reserve-bot -f
@@ -16,8 +17,9 @@ const CHAT = String(env('TELEGRAM_CHAT_ID'));
 const ARCHIVO = join(RAIZ, 'logs', 'bot-estado.json');
 
 // Estado que sobrevive reinicios: último update leído y el cambio que espera texto.
-let estado = { offset: 0, cambio: null };
+let estado = { offset: 0, cambio: null, fotos: {} }; // fotos: id del mensaje de cada foto → { id, url, post }
 try { estado = { ...estado, ...JSON.parse(readFileSync(ARCHIVO, 'utf8')) }; } catch {}
+estado.fotos ??= {};
 const guardar = () => {
   mkdirSync(join(RAIZ, 'logs'), { recursive: true });
   writeFileSync(ARCHIVO, JSON.stringify(estado));
@@ -83,15 +85,23 @@ async function alBoton(q) {
       form.append('chat_id', CHAT);
       form.append('reply_parameters', JSON.stringify({ message_id: msg.message_id }));
       const media = [];
+      const enviadas = [];
       for (const [i, url] of fotos.entries()) {
         const r = await fetch(fotoLigera(url));
         if (!r.ok) continue;
         form.append(`f${i}`, new Blob([await r.arrayBuffer()], { type: 'image/jpeg' }), `foto${i + 1}.jpg`);
         media.push({ type: 'photo', media: `attach://f${i}` });
+        enviadas.push(url);
       }
       if (!media.length) return decir('No pude descargar las fotos de Framer.');
       form.append('media', JSON.stringify(media));
-      return await telegramArchivos('sendMediaGroup', form);
+      const mensajes = await telegramArchivos('sendMediaGroup', form);
+      // Recordamos qué foto es cada mensaje, para poder quitarla si le contestas.
+      mensajes.forEach((m, i) => { if (enviadas[i]) estado.fotos[m.message_id] = { id, url: enviadas[i], post: msg.message_id }; });
+      const llaves = Object.keys(estado.fotos);
+      for (const k of llaves.slice(0, Math.max(0, llaves.length - 400))) delete estado.fotos[k];
+      guardar();
+      return decir('Para quitar una foto, contéstale a esa foto con "quitar".', { reply_parameters: { message_id: mensajes[0].message_id } });
     } catch (e) {
       return decir(`No pude mandar las fotos: ${e.message}`);
     }
@@ -162,11 +172,60 @@ Responde SOLO con el copy nuevo, listo para publicar. Sin comillas ni explicacio
   await mandarPost(nuevo);
 }
 
+// ------------------------------------------------------------ quitar foto
+const sinParametros = (url) => String(url).split('?')[0];
+
+async function quitarFoto({ id, url, post: mensajePost }) {
+  const post = await leerPost(id);
+  if (!post) return decir('Ese post ya no existe.');
+  if (yaSalio(post)) return decir('Ese post ya se publicó; no puedo cambiarle las fotos.');
+  const base = sinParametros(url);
+  let media = post.media_urls.filter((u) => sinParametros(u) !== base);
+  if (media.length === post.media_urls.length) return decir('Esa foto ya no está en el post.');
+
+  // No se vuelve a usar en semanas futuras.
+  await supabase('fotos_excluidas?on_conflict=url', {
+    method: 'POST', body: [{ url: base, venue: post.venue }], prefer: 'resolution=merge-duplicates,return=minimal',
+  }).catch((e) => log('no guardé la exclusión', e.message));
+
+  // Si el venue tiene más fotos, pone otra en su lugar para no achicar el carrusel.
+  let repuesta = false;
+  if (post.formato === 'carrusel' && post.venue) {
+    const tabla = process.env.RESERVE_VENUES_TABLE || 'venues';
+    const [v] = await supabase(`${tabla}?nombre=eq.${encodeURIComponent(post.venue)}&select=fotos&limit=1`).catch(() => []);
+    const fuera = new Set((await supabase('fotos_excluidas?select=url').catch(() => [])).map((x) => x.url));
+    const usadas = new Set(media.map(sinParametros));
+    const otra = (v?.fotos ?? []).find((u) => /\.jpe?g$/i.test(sinParametros(u)) && !fuera.has(sinParametros(u)) && !usadas.has(sinParametros(u)));
+    if (otra) { media.push(fotoLigera(otra)); repuesta = true; }
+  }
+  if (!media.length) return decir('Era la única foto del post; no la quito. Mejor descarta el post.');
+
+  const [nuevo] = await supabase(`reserve_posts?id=eq.${encodeURIComponent(id)}`, {
+    method: 'PATCH', body: { media_urls: media }, prefer: 'return=representation',
+  });
+  for (const [k, f] of Object.entries(estado.fotos)) if (f.id === id && sinParametros(f.url) === base) delete estado.fotos[k];
+  guardar();
+  await telegram('editMessageReplyMarkup', {
+    chat_id: CHAT, message_id: mensajePost,
+    reply_markup: { inline_keyboard: [[{ text: '📸 Fotos cambiadas: ver la versión nueva abajo', callback_data: 'x:0' }]] },
+  }).catch(() => {});
+  await decir(`🗑 Quité esa foto${repuesta ? ' y puse otra del mismo venue' : ''}. Tampoco la voy a usar en semanas futuras.`);
+  await mandarPost(nuevo);
+}
+
 // ---------------------------------------------------------------- mensajes
 async function alMensaje(m) {
-  const texto = String(m.text ?? '').trim();
+  const texto = String(m.text ?? m.caption ?? '').trim();
+  const foto = estado.fotos[m.reply_to_message?.message_id];
+  if (foto) {
+    if (/\b(no|quita\w*|quíta\w*|elimina\w*|borra\w*|fuera|saca\w*)\b/i.test(texto) || !texto) return quitarFoto(foto);
+    return decir('Si quieres quitar esa foto, contéstale con "quitar". Para cambiar el texto usa ✏️ Pedir cambio.');
+  }
+  if (m.reply_to_message?.photo || m.photo) {
+    return decir('No reconozco esa foto (es de antes o ya la quité). Toca 🖼 Ver fotos en el post y contéstale a la foto con "quitar".');
+  }
   if (/^\/(start|ayuda|help)\b/.test(texto)) {
-    return decir('Soy el bot de Reserve.\n\nCada domingo te mando los posts de la semana con botones:\n✅ Aprobar: se publica solo a su hora.\n❌ Descartar: no se publica.\n✏️ Pedir cambio: me escribes qué cambiar y Claude lo reescribe.\n🖼 Ver fotos: todas las fotos del post.\n\n/pendientes: te reenvío los borradores que faltan.');
+    return decir('Soy el bot de Reserve.\n\nCada domingo te mando los posts de la semana con botones:\n✅ Aprobar: se publica solo a su hora.\n❌ Descartar: no se publica.\n✏️ Pedir cambio: me escribes qué cambiar y Claude lo reescribe.\n🖼 Ver fotos: todas las fotos del post. Contéstale \"quitar\" a una foto para sacarla.\n\n/pendientes: te reenvío los borradores que faltan.');
   }
   if (/^\/pendientes\b/.test(texto)) {
     const posts = await supabase(`reserve_posts?estado=eq.borrador&fecha_hora=gte.${encodeURIComponent(new Date().toISOString())}&order=fecha_hora.asc&select=*`);

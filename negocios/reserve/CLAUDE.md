@@ -37,7 +37,8 @@ reales. Estas reglas aplican cuando no hay ejemplos:
   Telegram.
 - `scripts/bot.mjs` + `scripts/revision.mjs`: el bot de Telegram (servicio
   `reserve-bot`). Manda cada borrador con botones: aprobar, descartar, pedir
-  cambio (te piden reescribir un copy) y ver fotos.
+  cambio (te piden reescribir un copy) y ver fotos. Las fotos que Marlon quita
+  quedan en la tabla `fotos_excluidas` y la fábrica ya no las usa.
 - `scripts/avisar.mjs`: avisos de n8n a Telegram.
 - Datos en Supabase, tabla `reserve_posts`. Llaves en `.env` (nunca lo leas ni
   lo copies a otro lado).

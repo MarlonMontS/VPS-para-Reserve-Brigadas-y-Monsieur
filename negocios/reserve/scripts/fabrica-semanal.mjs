@@ -61,7 +61,9 @@ const normalizar = (t) =>
 
 // Instagram solo acepta JPG por API: las .webp y .png de Framer no se usan.
 const esJpg = (url) => /\.jpe?g(\?|$)/i.test(url);
-const fotosAptas = (venue) => (venue?.fotos ?? []).filter(esJpg);
+// Fotos que quitaste desde Telegram (tabla fotos_excluidas): no se vuelven a usar.
+let excluidas = new Set();
+const fotosAptas = (venue) => (venue?.fotos ?? []).filter((u) => esJpg(u) && !excluidas.has(String(u).split('?')[0]));
 
 // Fotos del venue para el post: carrusel = hasta 10; post = 1. Va rotando la
 // foto de portada para que el mismo venue no salga siempre con la misma.
@@ -128,6 +130,7 @@ const ejemplosTexto = ['instagram', 'tiktok']
   .map((red) => `### ${red} (del más reciente al más viejo)\n${JSON.stringify(estilo[red].posts).slice(0, 25000)}`)
   .join('\n\n');
 
+excluidas = new Set((await supabase('fotos_excluidas?select=url').catch(() => [])).map((x) => x.url));
 const listaVenues = await venues();
 const conFotos = listaVenues.some((v) => fotosAptas(v).length);
 const indiceVenues = new Map();
