@@ -22,7 +22,7 @@ negocios/                  Lo que termina en /opt/negocios/<negocio>
     scripts/venues-framer.mjs     venues y fotos de Framer → tabla venues
     scripts/estilo-redes.mjs      últimos posts reales de IG y TikTok (estilo a copiar)
     scripts/fabrica-semanal.mjs   21 posts de la semana (venues reales + fotos) → borrador
-    scripts/publicar.mjs          publica los aprobados (IG, FB, TikTok vía Ayrshare)
+    scripts/publicar.mjs          publica los aprobados (IG, FB, TikTok vía Publer)
   brigadas/                CLAUDE.md, .env.example, reglas.json, remotion/, clips/, listos/
     remotion/              Plantilla1 y Plantilla2 (1080×1920), render.mjs
     scripts/videos-dia.sh         Drive → render → Drive

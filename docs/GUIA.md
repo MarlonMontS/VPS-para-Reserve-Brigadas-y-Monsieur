@@ -142,8 +142,10 @@ No toca los `.env`, los clips ni los videos ya hechos.
 - App en Meta for Developers con permisos `instagram_content_publish`,
   `pages_manage_posts` y `pages_read_engagement`. Token de un **usuario del
   sistema** del Business Manager (no caduca).
-- TikTok: mientras TikTok no apruebe tu app, se publica vía **Ayrshare**
-  (crea cuenta, conecta el TikTok de Reserve y copia su API key).
+- TikTok: mientras TikTok no apruebe tu app, se publica vía **Publer** (plan
+  Business, 1 cuenta). Conecta el TikTok de Reserve y crea una API key en
+  Settings → Access & Login → API Keys (permisos workspaces, accounts, posts y
+  media).
 
 **A. Tabla** 🖐 Supabase de Reserve → SQL Editor → pega `supabase/reserve.sql` → Run.
 Para que la fábrica conozca tus venues, ten una tabla `venues` (copia de

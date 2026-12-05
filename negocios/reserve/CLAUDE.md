@@ -32,7 +32,7 @@ reales. Estas reglas aplican cuando no hay ejemplos:
 - `scripts/fabrica-semanal.mjs`: sincroniza Framer y genera los 21 posts de la
   semana como borrador. Cada post es de un venue real y lleva sus fotos.
 - `scripts/estilo-redes.mjs`: lee los últimos posts reales de Instagram (Meta) y
-  TikTok (Ayrshare) para copiar su estilo.
+  TikTok (Publer) para copiar su estilo.
 - `scripts/publicar.mjs`: publica los aprobados cuya hora ya llegó.
 - Datos en Supabase, tabla `reserve_posts`. Llaves en `.env` (nunca lo leas ni
   lo copies a otro lado).

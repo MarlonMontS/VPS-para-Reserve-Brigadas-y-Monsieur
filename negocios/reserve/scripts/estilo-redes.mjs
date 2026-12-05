@@ -6,10 +6,10 @@
 //   node scripts/estilo-redes.mjs
 //
 // Instagram: Graph API (META_TOKEN + IG_USER_ID).
-// TikTok: historial de Ayrshare (AYRSHARE_API_KEY).
+// TikTok: posts publicados en Publer (PUBLER_API_KEY + PUBLER_TIKTOK_ID).
 // Si una red no está conectada todavía, la salta sin fallar.
 import { fileURLToPath } from 'node:url';
-import { cargarEnv, graph, salir } from './lib.mjs';
+import { cargarEnv, graph, publer, salir } from './lib.mjs';
 
 const CUANTOS = 20;
 
@@ -34,20 +34,16 @@ async function deInstagram() {
 }
 
 async function deTiktok() {
-  const llave = process.env.AYRSHARE_API_KEY;
-  if (!llave) return { omitida: 'Falta AYRSHARE_API_KEY en el .env' };
-  const base = process.env.AYRSHARE_URL || 'https://api.ayrshare.com';
-  const r = await fetch(`${base}/api/history/tiktok`, { headers: { Authorization: `Bearer ${llave}` } });
-  const json = await r.json().catch(() => ({}));
-  if (!r.ok || json.status === 'error') throw new Error(`Ayrshare: ${JSON.stringify(json).slice(0, 200)}`);
-  const lista = Array.isArray(json) ? json : json.posts ?? json.history ?? json.data ?? [];
+  const cuenta = process.env.PUBLER_TIKTOK_ID;
+  if (!process.env.PUBLER_API_KEY || !cuenta) return { omitida: 'Falta PUBLER_API_KEY o PUBLER_TIKTOK_ID en el .env' };
+  const lista = [];
+  for (let page = 0; page < 3 && lista.length < CUANTOS; page++) {
+    const r = await publer(`posts?state=published&account_ids[]=${encodeURIComponent(cuenta)}&page=${page}`);
+    lista.push(...(r.posts ?? []));
+    if (!r.total_pages || page + 1 >= r.total_pages) break;
+  }
   const posts = lista
-    .map((p) => ({
-      fecha: String(p.created ?? p.createTime ?? p.created_at ?? '').slice(0, 10) || null,
-      vistas: p.viewCount ?? p.views ?? null,
-      likes: p.likeCount ?? p.likes ?? null,
-      copy: String(p.post ?? p.description ?? p.caption ?? p.title ?? '').trim(),
-    }))
+    .map((p) => ({ fecha: String(p.scheduled_at ?? '').slice(0, 10) || null, tipo: p.type ?? null, copy: String(p.text ?? '').trim() }))
     .filter((p) => p.copy)
     .slice(0, CUANTOS);
   return { posts };

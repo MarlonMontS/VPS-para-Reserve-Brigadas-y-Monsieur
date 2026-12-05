@@ -4,7 +4,7 @@
 //
 //   node scripts/publicar.mjs           # publica lo que toca ahora
 //   node scripts/publicar.mjs --prueba  # solo dice qué publicaría
-import { cargarEnv, env, supabase, graph, dormir, salir } from './lib.mjs';
+import { cargarEnv, env, supabase, graph, publer, publerTrabajo, dormir, salir } from './lib.mjs';
 
 cargarEnv();
 const PRUEBA = process.argv.includes('--prueba');
@@ -76,22 +76,55 @@ async function publicarFacebook(post) {
 }
 
 // ---------------------------------------------------------------- TikTok
-// Mientras TikTok no apruebe tu app, se publica a través de Ayrshare.
-// Video: un solo archivo. Fotos: carrusel de fotos de TikTok (hasta 35).
+// Mientras TikTok no apruebe tu app, se publica a través de Publer (plan Business).
+// Video: un solo archivo. Fotos: carrusel de TikTok (hasta 10).
+// Publer pide subir cada archivo primero; se descarga de Framer y se sube.
+async function subirAPubler(url) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`No pude descargar ${url}: ${r.status}`);
+  const nombre = decodeURIComponent(new URL(url).pathname.split('/').pop() || 'archivo');
+  const form = new FormData();
+  form.append('file', new Blob([await r.arrayBuffer()], { type: r.headers.get('content-type') || 'application/octet-stream' }), nombre);
+  const { id } = await publer('media', { method: 'POST', body: form });
+  if (!id) throw new Error('Publer no devolvió el id del archivo');
+  return id;
+}
+
 async function publicarTiktok(post) {
   const video = post.formato === 'reel' || esVideo(post.media_urls[0]);
-  const cuerpo = video
-    ? { post: post.copy, platforms: ['tiktok'], mediaUrls: post.media_urls.slice(0, 1), isVideo: true }
-    : { post: post.copy, platforms: ['tiktok'], mediaUrls: post.media_urls.slice(0, 35) };
-  const r = await fetch(`${process.env.AYRSHARE_URL || 'https://api.ayrshare.com'}/api/post`, {
+  const urls = video ? post.media_urls.slice(0, 1) : post.media_urls.filter((u) => !esVideo(u)).slice(0, 10);
+  const media = [];
+  for (const url of urls) media.push({ id: await subirAPubler(url), type: video ? 'video' : 'photo' });
+  const cuenta = env('PUBLER_TIKTOK_ID');
+  const { data } = await publer('posts/schedule/publish', {
     method: 'POST',
-    headers: { Authorization: `Bearer ${env('AYRSHARE_API_KEY')}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify(cuerpo),
+    body: {
+      bulk: {
+        state: 'scheduled',
+        posts: [{
+          networks: {
+            tiktok: {
+              type: video ? 'video' : 'photo',
+              text: post.copy,
+              media,
+              details: { privacy: 'PUBLIC_TO_EVERYONE', comment: true, duet: false, stitch: false, promotional: false, paid: false },
+            },
+          },
+          accounts: [{ id: cuenta }],
+        }],
+      },
+    },
   });
-  const json = await r.json();
-  if (!r.ok || json.status === 'error') throw new Error(`Ayrshare: ${JSON.stringify(json.errors ?? json).slice(0, 300)}`);
-  const tk = (json.postIds ?? []).find((p) => p.platform === 'tiktok');
-  return tk?.postUrl ?? `ayrshare:${json.id}`;
+  if (!data?.job_id) throw new Error('Publer no devolvió job_id');
+  await publerTrabajo(data.job_id);
+  // El link tarda un poco en existir: buscamos el post más reciente publicado.
+  for (let i = 0; i < 6; i++) {
+    const r = await publer(`posts?state=published&account_ids[]=${encodeURIComponent(cuenta)}&page=0`).catch(() => ({}));
+    const link = (r.posts ?? []).find((p) => p.post_link && String(p.text ?? '').trim() === post.copy.trim())?.post_link;
+    if (link) return link;
+    await dormir(10_000);
+  }
+  return `publer:${data.job_id}`;
 }
 
 const REDES = { instagram: publicarInstagram, facebook: publicarFacebook, tiktok: publicarTiktok };
