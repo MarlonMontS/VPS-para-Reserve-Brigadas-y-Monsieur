@@ -55,6 +55,20 @@ async function venues() {
   }
 }
 
+// Reserve no publica precios en redes. Esto detecta montos de dinero.
+const PRECIO = /\$\s?\d|\b\d[\d.,]*\s?(k\b|mil\b|mxn\b|pesos?\b|usd\b|dlls?\b|d[oó]lares\b)|\bmxn\b|\bpesos\b/i;
+const CAMPO_PRECIO = /precio|costo|tarifa|price|cost|rate|cotizaci/i;
+
+// Quita las frases que mencionan dinero; deja el resto del texto igual.
+function sinPrecios(texto) {
+  return String(texto ?? '')
+    .split('\n')
+    .map((linea) => linea.split(/(?<=[.!?])\s+/).filter((frase) => !PRECIO.test(frase)).join(' '))
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 const normalizar = (t) =>
   String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 
@@ -71,6 +85,7 @@ function fotosPara(venue, formato, giro) {
   return formato === 'carrusel' ? rotadas.slice(0, 10) : rotadas.slice(0, 1);
 }
 
+let preciosQuitados = 0;
 function validar(post, fecha_hora, indice, conFotos, buscarVenue) {
   const red = REDES.includes(post.red) ? post.red : 'instagram';
   let formato = FORMATOS.includes(post.formato) ? post.formato : 'post';
@@ -82,15 +97,17 @@ function validar(post, fecha_hora, indice, conFotos, buscarVenue) {
   } else if (red === 'tiktok') {
     formato = 'reel'; // sin fotos, TikTok queda como idea de video
   }
-  const copy = String(post.copy ?? '').trim();
+  const original = String(post.copy ?? '').trim();
+  const copy = sinPrecios(original);
   if (!copy) throw new Error(`Post sin copy para ${fecha_hora}`);
+  if (copy !== original) preciosQuitados++;
   return {
     fecha_hora,
     red,
     formato,
     venue: venue?.nombre ?? (String(post.venue ?? '').trim() || null),
     copy,
-    hook: String(post.hook ?? '').trim() || null,
+    hook: sinPrecios(post.hook) || null,
     idea_visual: String(post.idea_visual ?? '').trim() || null,
     media_urls: fotosPara(venue, formato, indice),
     estado: 'borrador',
@@ -136,7 +153,12 @@ const buscarVenue = (nombre) => indiceVenues.get(normalizar(nombre)) ?? null;
 const paraPrompt = listaVenues
   .filter((v) => !conFotos || fotosAptas(v).length)
   .map((v) => {
-    const datos = Object.fromEntries(Object.entries(v.datos ?? {}).filter(([, x]) => x !== v.nombre));
+    const datos = Object.fromEntries(
+      Object.entries(v.datos ?? {})
+        .filter(([k, x]) => x !== v.nombre && !CAMPO_PRECIO.test(k))
+        .map(([k, x]) => [k, typeof x === 'string' ? sinPrecios(x) : x])
+        .filter(([, x]) => x !== ''),
+    );
     return { nombre: v.nombre, fotos: fotosAptas(v).length, ...datos };
   });
 const textoVenues = JSON.stringify(paraPrompt).slice(0, 60000);
@@ -166,6 +188,7 @@ Estilo (lo más importante):
 `
   : ''}Reglas:
 - Sigue el tono y las reglas de CLAUDE.md.
+- NUNCA menciones precios, costos, tarifas, "desde $", montos ni descuentos. Invita a cotizar en reserve.mx.
 - Reparte las redes en la semana: instagram, facebook y tiktok.
 ${conFotos
   ? `- Cada post es de UN venue de la lista: en "venue" pon su "nombre" exacto.
@@ -186,6 +209,6 @@ if (!Array.isArray(respuesta) || respuesta.length < franjas.length) {
 const posts = franjas.map((f, i) => validar(respuesta[i], f, i, conFotos, buscarVenue));
 const sinFotos = posts.filter((p) => !p.media_urls.length).length;
 
-if (PRUEBA) salir({ ok: true, prueba: true, semana: lunes, framer, estilo: resumenEstilo(estilo), sin_fotos: sinFotos, posts });
+if (PRUEBA) salir({ ok: true, prueba: true, semana: lunes, framer, estilo: resumenEstilo(estilo), sin_fotos: sinFotos, precios_quitados: preciosQuitados, posts });
 await supabase('reserve_posts', { method: 'POST', body: posts, prefer: 'return=minimal' });
-salir({ ok: true, semana: lunes, creados: posts.length, sin_fotos: sinFotos, framer, estilo: resumenEstilo(estilo) });
+salir({ ok: true, semana: lunes, creados: posts.length, sin_fotos: sinFotos, precios_quitados: preciosQuitados, framer, estilo: resumenEstilo(estilo) });
