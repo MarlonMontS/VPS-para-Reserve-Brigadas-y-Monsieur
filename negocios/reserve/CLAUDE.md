@@ -22,7 +22,10 @@ Plataforma de reservas de venues en México (reserve.mx).
 - No uses el nombre de un venue que no esté en la lista que te pasan.
 
 ## Cómo está armado
-- `scripts/fabrica-semanal.mjs`: genera los 21 posts de la semana como borrador.
+- `scripts/venues-framer.mjs`: copia los venues publicados de Framer (colección
+  "Listing Detail") a la tabla `venues` de Supabase, con sus fotos.
+- `scripts/fabrica-semanal.mjs`: sincroniza Framer y genera los 21 posts de la
+  semana como borrador. Cada post es de un venue real y lleva sus fotos.
 - `scripts/publicar.mjs`: publica los aprobados cuya hora ya llegó.
 - Datos en Supabase, tabla `reserve_posts`. Llaves en `.env` (nunca lo leas ni
   lo copies a otro lado).

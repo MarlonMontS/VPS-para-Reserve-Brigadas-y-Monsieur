@@ -19,7 +19,8 @@ setup/                     Scripts del servidor (se corren con sudo)
 
 negocios/                  Lo que termina en /opt/negocios/<negocio>
   reserve/                 CLAUDE.md, .env.example, scripts/
-    scripts/fabrica-semanal.mjs   21 posts de la semana → borrador
+    scripts/venues-framer.mjs     venues y fotos de Framer → tabla venues
+    scripts/fabrica-semanal.mjs   21 posts de la semana (venues reales + fotos) → borrador
     scripts/publicar.mjs          publica los aprobados (IG, FB, TikTok vía Ayrshare)
   brigadas/                CLAUDE.md, .env.example, reglas.json, remotion/, clips/, listos/
     remotion/              Plantilla1 y Plantilla2 (1080×1920), render.mjs
@@ -30,7 +31,7 @@ negocios/                  Lo que termina en /opt/negocios/<negocio>
   monsieur/                CLAUDE.md, .env.example (pendiente: qué automatizar con Marco)
 
 supabase/
-  reserve.sql              tabla reserve_posts
+  reserve.sql              tablas reserve_posts y venues
   brigadas.sql             tablas bri_meta_insights, bri_sugerencias y vista bri_campanas_dia
 
 n8n/workflows/             Flujos listos para importar (RES · / BRI · / MON ·)

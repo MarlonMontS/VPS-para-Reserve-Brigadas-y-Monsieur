@@ -1,0 +1,9 @@
+{
+  "name": "reserve-scripts",
+  "private": true,
+  "description": "Scripts de Reserve (fábrica, publicar, venues de Framer)",
+  "engines": { "node": ">=22" },
+  "dependencies": {
+    "framer-api": "5.2.0"
+  }
+}
