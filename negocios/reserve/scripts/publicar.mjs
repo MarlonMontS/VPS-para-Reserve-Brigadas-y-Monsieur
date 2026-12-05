@@ -51,21 +51,26 @@ async function publicarInstagram(post) {
 // -------------------------------------------------------------- Facebook
 async function publicarFacebook(post) {
   const page = env('FB_PAGE_ID');
+  // Para publicar en la página, Meta pide el token de la página, no el del
+  // usuario del sistema. Se saca con el META_TOKEN cada vez.
+  const { access_token: tp } = await graph(page, { fields: 'access_token' });
+  if (!tp) throw new Error('El META_TOKEN no tiene acceso a la página de Facebook');
+  const fb = (ruta, params) => graph(ruta, params, 'POST', tp);
   const media = post.media_urls;
   let postId;
   if (post.formato === 'reel' || esVideo(media[0])) {
-    const { id } = await graph(`${page}/videos`, { file_url: media[0], description: post.copy }, 'POST');
+    const { id } = await fb(`${page}/videos`, { file_url: media[0], description: post.copy });
     return `https://www.facebook.com/${page}/videos/${id}`;
   }
   if (media.length > 1) {
     const fotos = [];
     for (const url of media.slice(0, 10)) {
-      const { id } = await graph(`${page}/photos`, { url, published: 'false' }, 'POST');
+      const { id } = await fb(`${page}/photos`, { url, published: 'false' });
       fotos.push({ media_fbid: id });
     }
-    ({ id: postId } = await graph(`${page}/feed`, { message: post.copy, attached_media: fotos }, 'POST'));
+    ({ id: postId } = await fb(`${page}/feed`, { message: post.copy, attached_media: fotos }));
   } else {
-    ({ post_id: postId } = await graph(`${page}/photos`, { url: media[0], caption: post.copy }, 'POST'));
+    ({ post_id: postId } = await fb(`${page}/photos`, { url: media[0], caption: post.copy }));
   }
   return `https://www.facebook.com/${postId}`;
 }
