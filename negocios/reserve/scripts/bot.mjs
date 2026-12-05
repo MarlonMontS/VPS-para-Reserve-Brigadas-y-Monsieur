@@ -3,13 +3,15 @@
 // a @reservemx_avisos_bot. Solo obedece a TELEGRAM_CHAT_ID.
 //
 //   Botones de cada post: ✅ Aprobar · ❌ Descartar · ✏️ Pedir cambio · 🖼 Ver fotos
-//   Contestar "quitar" a una foto de "Ver fotos": la quita del post y de semanas futuras.
+//   Contestar a una foto de "Ver fotos": "quitar" la saca (y de semanas futuras);
+//   otra instrucción ("cámbiala por una del salón vacío", "ponla de portada") la
+//   interpreta Claude viendo las fotos del venue.
 //   Comandos: /pendientes (reenvía los borradores) · /ayuda
 //
 // Ver qué está haciendo:  sudo journalctl -u reserve-bot -f
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { RAIZ, cargarEnv, env, supabase, telegram, telegramArchivos, claudeAsync, sinPrecios, CAMPO_PRECIO, fotoLigera, dormir } from './lib.mjs';
+import { RAIZ, cargarEnv, env, supabase, telegram, telegramArchivos, claudeAsync, extraerJson, sinPrecios, CAMPO_PRECIO, fotoLigera, dormir } from './lib.mjs';
 import { mandarPost, mandarParaRevision, botones, botonesHecho, fechaBonita } from './revision.mjs';
 
 cargarEnv();
@@ -101,7 +103,7 @@ async function alBoton(q) {
       const llaves = Object.keys(estado.fotos);
       for (const k of llaves.slice(0, Math.max(0, llaves.length - 400))) delete estado.fotos[k];
       guardar();
-      return decir('Para quitar una foto, contéstale a esa foto con "quitar".', { reply_parameters: { message_id: mensajes[0].message_id } });
+      return decir('Para cambiar una foto, contéstale a esa foto: "quitar", "ponla de portada" o "cámbiala por una del salón vacío".', { reply_parameters: { message_id: mensajes[0].message_id } });
     } catch (e) {
       return decir(`No pude mandar las fotos: ${e.message}`);
     }
@@ -172,45 +174,115 @@ Responde SOLO con el copy nuevo, listo para publicar. Sin comillas ni explicacio
   await mandarPost(nuevo);
 }
 
-// ------------------------------------------------------------ quitar foto
+// ------------------------------------------------------------ fotos del post
 const sinParametros = (url) => String(url).split('?')[0];
+const esJpgBase = (u) => /\.jpe?g$/i.test(sinParametros(u));
 
-async function quitarFoto({ id, url, post: mensajePost }) {
-  const post = await leerPost(id);
-  if (!post) return decir('Ese post ya no existe.');
-  if (yaSalio(post)) return decir('Ese post ya se publicó; no puedo cambiarle las fotos.');
-  const base = sinParametros(url);
-  let media = post.media_urls.filter((u) => sinParametros(u) !== base);
-  if (media.length === post.media_urls.length) return decir('Esa foto ya no está en el post.');
-
-  // No se vuelve a usar en semanas futuras.
+async function excluirFoto(base, venue) {
   await supabase('fotos_excluidas?on_conflict=url', {
-    method: 'POST', body: [{ url: base, venue: post.venue }], prefer: 'resolution=merge-duplicates,return=minimal',
+    method: 'POST', body: [{ url: base, venue }], prefer: 'resolution=merge-duplicates,return=minimal',
   }).catch((e) => log('no guardé la exclusión', e.message));
+}
 
-  // Si el venue tiene más fotos, pone otra en su lugar para no achicar el carrusel.
-  let repuesta = false;
-  if (post.formato === 'carrusel' && post.venue) {
-    const tabla = process.env.RESERVE_VENUES_TABLE || 'venues';
-    const [v] = await supabase(`${tabla}?nombre=eq.${encodeURIComponent(post.venue)}&select=fotos&limit=1`).catch(() => []);
-    const fuera = new Set((await supabase('fotos_excluidas?select=url').catch(() => [])).map((x) => x.url));
-    const usadas = new Set(media.map(sinParametros));
-    const otra = (v?.fotos ?? []).find((u) => /\.jpe?g$/i.test(sinParametros(u)) && !fuera.has(sinParametros(u)) && !usadas.has(sinParametros(u)));
-    if (otra) { media.push(fotoLigera(otra)); repuesta = true; }
-  }
-  if (!media.length) return decir('Era la única foto del post; no la quito. Mejor descarta el post.');
+// Fotos del venue que no están en el post ni excluidas (candidatas a entrar).
+async function fotosLibres(post, media) {
+  if (!post.venue) return [];
+  const tabla = process.env.RESERVE_VENUES_TABLE || 'venues';
+  const [v] = await supabase(`${tabla}?nombre=eq.${encodeURIComponent(post.venue)}&select=fotos&limit=1`).catch(() => []);
+  const fuera = new Set((await supabase('fotos_excluidas?select=url').catch(() => [])).map((x) => x.url));
+  const usadas = new Set(media.map(sinParametros));
+  return (v?.fotos ?? []).filter((u) => esJpgBase(u) && !fuera.has(sinParametros(u)) && !usadas.has(sinParametros(u)));
+}
 
-  const [nuevo] = await supabase(`reserve_posts?id=eq.${encodeURIComponent(id)}`, {
+// Guarda las fotos nuevas del post y te lo reenvía con sus botones.
+async function guardarFotos(post, media, mensajePost, aviso) {
+  const [nuevo] = await supabase(`reserve_posts?id=eq.${encodeURIComponent(post.id)}`, {
     method: 'PATCH', body: { media_urls: media }, prefer: 'return=representation',
   });
-  for (const [k, f] of Object.entries(estado.fotos)) if (f.id === id && sinParametros(f.url) === base) delete estado.fotos[k];
+  // Las fotos del álbum viejo ya no corresponden: hay que pedir "Ver fotos" otra vez.
+  for (const [k, f] of Object.entries(estado.fotos)) if (f.id === post.id) delete estado.fotos[k];
   guardar();
   await telegram('editMessageReplyMarkup', {
     chat_id: CHAT, message_id: mensajePost,
     reply_markup: { inline_keyboard: [[{ text: '📸 Fotos cambiadas: ver la versión nueva abajo', callback_data: 'x:0' }]] },
   }).catch(() => {});
-  await decir(`🗑 Quité esa foto${repuesta ? ' y puse otra del mismo venue' : ''}. Tampoco la voy a usar en semanas futuras.`);
+  await decir(aviso);
   await mandarPost(nuevo);
+}
+
+// "quitar": la saca, pone otra del venue si hay y no la vuelve a usar.
+async function quitarFoto({ id, url, post: mensajePost }) {
+  const post = await leerPost(id);
+  if (!post) return decir('Ese post ya no existe.');
+  if (yaSalio(post)) return decir('Ese post ya se publicó; no puedo cambiarle las fotos.');
+  const base = sinParametros(url);
+  const media = post.media_urls.filter((u) => sinParametros(u) !== base);
+  if (media.length === post.media_urls.length) return decir('Esa foto ya no está en el post.');
+  await excluirFoto(base, post.venue);
+  const [otra] = post.formato === 'carrusel' ? await fotosLibres(post, media) : [];
+  if (otra) media.push(fotoLigera(otra));
+  if (!media.length) return decir('Era la única foto del post; no la quito. Mejor descarta el post.');
+  return guardarFotos(post, media, mensajePost, `🗑 Quité esa foto${otra ? ' y puse otra del mismo venue' : ''}. Tampoco la voy a usar en semanas futuras.`);
+}
+
+// Cualquier otra instrucción sobre una foto ("cámbiala por una del salón vacío",
+// "ponla de portada"): Claude ve la foto y las del venue que quedan, y decide.
+async function instruccionFoto({ id, url, post: mensajePost }, pedido) {
+  const post = await leerPost(id);
+  if (!post) return decir('Ese post ya no existe.');
+  if (yaSalio(post)) return decir('Ese post ya se publicó; no puedo cambiarle las fotos.');
+  const base = sinParametros(url);
+  const pos = post.media_urls.findIndex((u) => sinParametros(u) === base);
+  if (pos < 0) return decir('Esa foto ya no está en el post.');
+  await decir('⏳ Viendo las fotos del venue…');
+
+  const libres = (await fotosLibres(post, post.media_urls)).slice(0, 20);
+  const dir = join(RAIZ, 'logs', `fotos-${Date.now()}`);
+  mkdirSync(dir, { recursive: true });
+  const bajar = async (u, nombre) => {
+    const r = await fetch(`${sinParametros(u)}?scale-down-to=768`);
+    if (!r.ok) return false;
+    writeFileSync(join(dir, nombre), Buffer.from(await r.arrayBuffer()));
+    return true;
+  };
+  try {
+    await bajar(url, 'actual.jpg');
+    const opciones = [];
+    for (const [i, u] of libres.entries()) if (await bajar(u, `opcion-${i + 1}.jpg`)) opciones.push({ archivo: `opcion-${i + 1}.jpg`, url: u });
+    const prompt = `Marlon está revisando un post de ${post.red} (${post.formato}) del venue ${post.venue ?? 'Reserve'}.
+Le contestó a una de sus fotos con esta instrucción: "${pedido}"
+
+La foto a la que le contestó está en logs/${dir.split('/').pop()}/actual.jpg (es la número ${pos + 1} de ${post.media_urls.length}; la 1 es la portada).
+${opciones.length ? `Fotos del mismo venue que NO están en el post y puede usar:\n${opciones.map((o) => `- logs/${dir.split('/').pop()}/${o.archivo}`).join('\n')}` : 'No hay más fotos del venue disponibles.'}
+
+Abre y mira las fotos que necesites con la herramienta Read. Luego responde SOLO un JSON, sin texto extra:
+{"accion": "cambiar" | "quitar" | "portada" | "nada", "opcion": "<archivo de la opción elegida, solo si accion es cambiar>", "respuesta": "<una frase corta para Marlon diciendo qué hiciste o por qué no>"}
+- cambiar: reemplazarla por la opción que mejor cumpla lo que pide.
+- quitar: sacarla sin poner otra.
+- portada: moverla al primer lugar.
+- nada: si no hay ninguna opción que cumpla lo que pide (explícalo en "respuesta").`;
+    const decision = extraerJson(await claudeAsync(prompt));
+    let media = [...post.media_urls];
+    if (decision.accion === 'cambiar') {
+      const elegida = opciones.find((o) => o.archivo === String(decision.opcion ?? '').split('/').pop());
+      if (!elegida) return decir('No encontré una foto del venue que cumpla eso; no cambié nada.');
+      media[pos] = fotoLigera(elegida.url);
+    } else if (decision.accion === 'quitar') {
+      if (media.length < 2) return decir('Era la única foto del post; no la quito. Mejor descarta el post.');
+      media.splice(pos, 1);
+      await excluirFoto(base, post.venue);
+    } else if (decision.accion === 'portada') {
+      media = [media[pos], ...media.filter((_, i) => i !== pos)];
+    } else {
+      return decir(decision.respuesta || 'No le cambié nada a las fotos.');
+    }
+    return guardarFotos(post, media, mensajePost, `📸 ${decision.respuesta || 'Listo, cambié las fotos.'}`);
+  } catch (e) {
+    log('instrucción de foto falló', e.message);
+    return decir(`No pude hacer ese cambio: ${e.message.slice(0, 300)}`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 // ---------------------------------------------------------------- mensajes
@@ -218,14 +290,16 @@ async function alMensaje(m) {
   const texto = String(m.text ?? m.caption ?? '').trim();
   const foto = estado.fotos[m.reply_to_message?.message_id];
   if (foto) {
-    if (/\b(no|quita\w*|quíta\w*|elimina\w*|borra\w*|fuera|saca\w*)\b/i.test(texto) || !texto) return quitarFoto(foto);
-    return decir('Si quieres quitar esa foto, contéstale con "quitar". Para cambiar el texto usa ✏️ Pedir cambio.');
+    // "quitar" / "esta no" va directo; lo demás lo interpreta Claude viendo las fotos.
+    const corto = texto.split(/\s+/).length <= 3;
+    if (!texto || (corto && /\b(no|quita\w*|quíta\w*|elimina\w*|borra\w*|fuera|saca\w*)\b/i.test(texto))) return quitarFoto(foto);
+    return instruccionFoto(foto, texto);
   }
   if (m.reply_to_message?.photo || m.photo) {
     return decir('No reconozco esa foto (es de antes o ya la quité). Toca 🖼 Ver fotos en el post y contéstale a la foto con "quitar".');
   }
   if (/^\/(start|ayuda|help)\b/.test(texto)) {
-    return decir('Soy el bot de Reserve.\n\nCada domingo te mando los posts de la semana con botones:\n✅ Aprobar: se publica solo a su hora.\n❌ Descartar: no se publica.\n✏️ Pedir cambio: me escribes qué cambiar y Claude lo reescribe.\n🖼 Ver fotos: todas las fotos del post. Contéstale \"quitar\" a una foto para sacarla.\n\n/pendientes: te reenvío los borradores que faltan.');
+    return decir('Soy el bot de Reserve.\n\nCada domingo te mando los posts de la semana con botones:\n✅ Aprobar: se publica solo a su hora.\n❌ Descartar: no se publica.\n✏️ Pedir cambio: me escribes qué cambiar y Claude lo reescribe.\n🖼 Ver fotos: todas las fotos del post. Contéstale a una foto para quitarla, cambiarla por otra o ponerla de portada.\n\n/pendientes: te reenvío los borradores que faltan.');
   }
   if (/^\/pendientes\b/.test(texto)) {
     const posts = await supabase(`reserve_posts?estado=eq.borrador&fecha_hora=gte.${encodeURIComponent(new Date().toISOString())}&order=fecha_hora.asc&select=*`);
