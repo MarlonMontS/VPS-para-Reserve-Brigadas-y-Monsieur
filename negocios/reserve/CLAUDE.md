@@ -19,8 +19,10 @@ reales. Estas reglas aplican cuando no hay ejemplos:
 - Hashtags: 5 a 8, mezclando ciudad, tipo de venue y #reservemx.
 
 ## Reglas
-- Nunca inventes precios, promociones ni horarios de un venue. Si no están en
-  los datos, no los menciones.
+- Nunca menciones precios, costos, tarifas ni montos en redes, aunque estén en
+  los datos. Invita a cotizar en reserve.mx.
+- Nunca inventes promociones ni horarios de un venue. Si no están en los datos,
+  no los menciones.
 - No menciones a la competencia.
 - No uses el nombre de un venue que no esté en la lista que te pasan.
 
