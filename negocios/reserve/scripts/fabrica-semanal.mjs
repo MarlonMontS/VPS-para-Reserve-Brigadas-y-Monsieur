@@ -10,8 +10,11 @@
 // Antes de escribir, copia los venues de Framer a Supabase (venues-framer.mjs).
 // Cada post es de un venue real y lleva sus fotos de Framer en media_urls.
 // Mientras no haya videos, solo hace posts y carruseles.
+// También lee los últimos posts reales de Instagram y TikTok (estilo-redes.mjs)
+// para que los copys nuevos suenen y se vean igual que la cuenta.
 import { cargarEnv, supabase, claude, extraerJson, salir } from './lib.mjs';
 import { sincronizarVenues } from './venues-framer.mjs';
+import { ejemplosDeEstilo, resumenEstilo } from './estilo-redes.mjs';
 
 cargarEnv();
 const args = process.argv.slice(2);
@@ -111,6 +114,12 @@ if (!SIN_FRAMER && process.env.FRAMER_API_KEY) {
   }
 }
 
+const estilo = await ejemplosDeEstilo();
+const ejemplosTexto = ['instagram', 'tiktok']
+  .filter((red) => estilo[red]?.posts?.length)
+  .map((red) => `### ${red} (del más reciente al más viejo)\n${JSON.stringify(estilo[red].posts).slice(0, 25000)}`)
+  .join('\n\n');
+
 const listaVenues = await venues();
 const conFotos = listaVenues.some((v) => v.fotos?.length);
 const indiceVenues = new Map();
@@ -136,7 +145,22 @@ ${paraPrompt.length
   ? `Venues disponibles (usa solo estos y solo sus datos; no repitas venue en la semana si alcanzan):\n${textoVenues}`
   : 'No hay lista de venues: habla de Reserve en general.'}
 
-Reglas:
+${ejemplosTexto
+  ? `Así escribe Reserve en sus redes hoy (posts reales publicados). Es la referencia de estilo:
+${ejemplosTexto}
+
+Estilo (lo más importante):
+- Imita EXACTAMENTE el estilo de esos posts en cada red: largo del copy, estructura,
+  saltos de línea, uso y cantidad de emojis, mayúsculas, signos, forma de la llamada
+  a la acción y cantidad y tipo de hashtags. Que nadie note que no los escribió el equipo.
+- Fíjate más en los que tienen más likes, vistas o comentarios.
+- Si el estilo de los ejemplos choca con las reglas de tono de CLAUDE.md, gana el de los
+  ejemplos. Las reglas de datos de CLAUDE.md (no inventar precios, horarios ni venues,
+  no mencionar a la competencia) siempre se respetan.
+- No copies frases enteras de los ejemplos: el estilo sí, el texto no.
+
+`
+  : ''}Reglas:
 - Sigue el tono y las reglas de CLAUDE.md.
 - Reparte las redes en la semana: instagram, facebook y tiktok.
 ${conFotos
@@ -158,6 +182,6 @@ if (!Array.isArray(respuesta) || respuesta.length < franjas.length) {
 const posts = franjas.map((f, i) => validar(respuesta[i], f, i, conFotos, buscarVenue));
 const sinFotos = posts.filter((p) => !p.media_urls.length).length;
 
-if (PRUEBA) salir({ ok: true, prueba: true, semana: lunes, framer, sin_fotos: sinFotos, posts });
+if (PRUEBA) salir({ ok: true, prueba: true, semana: lunes, framer, estilo: resumenEstilo(estilo), sin_fotos: sinFotos, posts });
 await supabase('reserve_posts', { method: 'POST', body: posts, prefer: 'return=minimal' });
-salir({ ok: true, semana: lunes, creados: posts.length, sin_fotos: sinFotos, framer });
+salir({ ok: true, semana: lunes, creados: posts.length, sin_fotos: sinFotos, framer, estilo: resumenEstilo(estilo) });

@@ -20,6 +20,7 @@ setup/                     Scripts del servidor (se corren con sudo)
 negocios/                  Lo que termina en /opt/negocios/<negocio>
   reserve/                 CLAUDE.md, .env.example, scripts/
     scripts/venues-framer.mjs     venues y fotos de Framer → tabla venues
+    scripts/estilo-redes.mjs      últimos posts reales de IG y TikTok (estilo a copiar)
     scripts/fabrica-semanal.mjs   21 posts de la semana (venues reales + fotos) → borrador
     scripts/publicar.mjs          publica los aprobados (IG, FB, TikTok vía Ayrshare)
   brigadas/                CLAUDE.md, .env.example, reglas.json, remotion/, clips/, listos/
