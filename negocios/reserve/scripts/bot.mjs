@@ -8,7 +8,7 @@
 // Ver qué está haciendo:  sudo journalctl -u reserve-bot -f
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { RAIZ, cargarEnv, env, supabase, telegram, claudeAsync, sinPrecios, CAMPO_PRECIO, dormir } from './lib.mjs';
+import { RAIZ, cargarEnv, env, supabase, telegram, telegramArchivos, claudeAsync, sinPrecios, CAMPO_PRECIO, fotoLigera, dormir } from './lib.mjs';
 import { mandarPost, mandarParaRevision, botones, botonesHecho, fechaBonita } from './revision.mjs';
 
 cargarEnv();
@@ -77,11 +77,24 @@ async function alBoton(q) {
     const fotos = (post.media_urls ?? []).filter((u) => !/\.(mp4|mov|m4v)(\?|$)/i.test(u)).slice(0, 10);
     if (!fotos.length) return responder('Este post no tiene fotos.', true);
     await responder('Mandando fotos…');
-    return telegram('sendMediaGroup', {
-      chat_id: CHAT,
-      reply_parameters: { message_id: msg.message_id },
-      media: fotos.map((media) => ({ type: 'photo', media })),
-    }, { espera: 90_000 }).catch((e) => decir(`No pude mandar las fotos: ${e.message}`));
+    // Las bajamos aquí y las subimos: si Telegram las baja de Framer, a veces falla una.
+    try {
+      const form = new FormData();
+      form.append('chat_id', CHAT);
+      form.append('reply_parameters', JSON.stringify({ message_id: msg.message_id }));
+      const media = [];
+      for (const [i, url] of fotos.entries()) {
+        const r = await fetch(fotoLigera(url));
+        if (!r.ok) continue;
+        form.append(`f${i}`, new Blob([await r.arrayBuffer()], { type: 'image/jpeg' }), `foto${i + 1}.jpg`);
+        media.push({ type: 'photo', media: `attach://f${i}` });
+      }
+      if (!media.length) return decir('No pude descargar las fotos de Framer.');
+      form.append('media', JSON.stringify(media));
+      return await telegramArchivos('sendMediaGroup', form);
+    } catch (e) {
+      return decir(`No pude mandar las fotos: ${e.message}`);
+    }
   }
   if (accion === 'c') {
     if (yaSalio(post)) return responder('Ese post ya se publicó.', true);

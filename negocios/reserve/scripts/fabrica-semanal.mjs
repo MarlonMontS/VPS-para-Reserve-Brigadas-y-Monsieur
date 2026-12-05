@@ -12,7 +12,7 @@
 // Mientras no haya videos, solo hace posts y carruseles.
 // También lee los últimos posts reales de Instagram y TikTok (estilo-redes.mjs)
 // para que los copys nuevos suenen y se vean igual que la cuenta.
-import { cargarEnv, supabase, claude, extraerJson, salir, CAMPO_PRECIO, sinPrecios } from './lib.mjs';
+import { cargarEnv, supabase, claude, extraerJson, salir, CAMPO_PRECIO, sinPrecios, fotoLigera } from './lib.mjs';
 import { sincronizarVenues } from './venues-framer.mjs';
 import { ejemplosDeEstilo, resumenEstilo } from './estilo-redes.mjs';
 import { mandarParaRevision } from './revision.mjs';
@@ -69,7 +69,7 @@ function fotosPara(venue, formato, giro) {
   const fotos = fotosAptas(venue);
   if (!fotos.length) return [];
   const rotadas = fotos.map((_, i) => fotos[(i + giro) % fotos.length]);
-  return formato === 'carrusel' ? rotadas.slice(0, 10) : rotadas.slice(0, 1);
+  return (formato === 'carrusel' ? rotadas.slice(0, 10) : rotadas.slice(0, 1)).map(fotoLigera);
 }
 
 let preciosQuitados = 0;

@@ -118,6 +118,21 @@ export function sinPrecios(texto) {
     .trim();
 }
 
+// Fotos de Framer en versión ligera (máx. 2048 px de lado, sigue siendo JPG).
+// Las originales llegan a 10 MB y 6000 px: Instagram acepta hasta 8 MB.
+export const fotoLigera = (url) =>
+  /^https:\/\/framerusercontent\.com\/images\/[^?]+$/.test(url) ? `${url}?scale-down-to=2048` : url;
+
+// Ancho y alto de un JPG (lee el encabezado; sin dependencias).
+export function medidasJpg(buf) {
+  for (let k = 2; k < buf.length - 9; k++) {
+    if (buf[k] === 0xff && buf[k + 1] >= 0xc0 && buf[k + 1] <= 0xc3) {
+      return { ancho: buf.readUInt16BE(k + 7), alto: buf.readUInt16BE(k + 5) };
+    }
+  }
+  return null;
+}
+
 // Bot de Telegram de Reserve (token y chat en el .env).
 export async function telegram(metodo, cuerpo = {}, { espera = 30_000 } = {}) {
   const base = process.env.TELEGRAM_URL || 'https://api.telegram.org'; // se cambia solo para pruebas
@@ -127,6 +142,15 @@ export async function telegram(metodo, cuerpo = {}, { espera = 30_000 } = {}) {
     body: JSON.stringify(cuerpo),
     signal: AbortSignal.timeout(espera),
   });
+  const json = await r.json().catch(() => ({}));
+  if (!json.ok) throw new Error(`Telegram ${metodo}: ${json.description ?? r.status}`);
+  return json.result;
+}
+
+// Igual que telegram(), pero subiendo archivos (FormData).
+export async function telegramArchivos(metodo, form, { espera = 120_000 } = {}) {
+  const base = process.env.TELEGRAM_URL || 'https://api.telegram.org';
+  const r = await fetch(`${base}/bot${env('TELEGRAM_BOT_TOKEN')}/${metodo}`, { method: 'POST', body: form, signal: AbortSignal.timeout(espera) });
   const json = await r.json().catch(() => ({}));
   if (!json.ok) throw new Error(`Telegram ${metodo}: ${json.description ?? r.status}`);
   return json.result;

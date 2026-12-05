@@ -4,7 +4,7 @@
 //
 //   node scripts/publicar.mjs           # publica lo que toca ahora
 //   node scripts/publicar.mjs --prueba  # solo dice qué publicaría
-import { cargarEnv, env, supabase, graph, publer, publerTrabajo, telegram, dormir, salir } from './lib.mjs';
+import { cargarEnv, env, supabase, graph, publer, publerTrabajo, telegram, fotoLigera, medidasJpg, dormir, salir } from './lib.mjs';
 
 cargarEnv();
 const PRUEBA = process.argv.includes('--prueba');
@@ -22,9 +22,25 @@ async function esperarContenedor(id) {
   throw new Error('Instagram tardó más de 5 minutos en procesar el video');
 }
 
+// Instagram solo acepta fotos de feed entre 4:5 (vertical) y 1.91:1 (horizontal).
+// Las que no cumplen (ej. 9:16) se saltan; los videos pasan tal cual.
+async function aptasParaInstagram(urls) {
+  const aptas = [];
+  for (const url of urls) {
+    if (esVideo(url)) { aptas.push(url); continue; }
+    const r = await fetch(url);
+    if (!r.ok) continue;
+    const m = medidasJpg(Buffer.from(await r.arrayBuffer()));
+    const proporcion = m ? m.ancho / m.alto : 1;
+    if (proporcion >= 0.8 && proporcion <= 1.91) aptas.push(url);
+  }
+  if (!aptas.length) throw new Error('Ninguna foto tiene una proporción que acepte Instagram (de 4:5 a 1.91:1)');
+  return aptas;
+}
+
 async function publicarInstagram(post) {
   const ig = env('IG_USER_ID');
-  const media = post.media_urls;
+  const media = await aptasParaInstagram(post.media_urls);
   let contenedor;
   if (post.formato === 'carrusel' && media.length > 1) {
     const hijos = [];
@@ -146,6 +162,7 @@ for (const post of pendientes) {
   if (!apartado.length) continue;
   try {
     if (!post.media_urls?.length) throw new Error('El post no tiene imágenes ni video (media_urls vacío)');
+    post.media_urls = post.media_urls.map(fotoLigera); // también para posts viejos
     const publicar = REDES[post.red];
     if (!publicar) throw new Error(`Red desconocida: ${post.red}`);
     const link = await publicar(post);
