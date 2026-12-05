@@ -1,0 +1,196 @@
+// RES · Bot de Telegram: aprobar, descartar o pedir cambios a los borradores.
+// Corre todo el tiempo en el servidor como servicio (reserve-bot), escuchando
+// a @reservemx_avisos_bot. Solo obedece a TELEGRAM_CHAT_ID.
+//
+//   Botones de cada post: ✅ Aprobar · ❌ Descartar · ✏️ Pedir cambio · 🖼 Ver fotos
+//   Comandos: /pendientes (reenvía los borradores) · /ayuda
+//
+// Ver qué está haciendo:  sudo journalctl -u reserve-bot -f
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { RAIZ, cargarEnv, env, supabase, telegram, claudeAsync, sinPrecios, CAMPO_PRECIO, dormir } from './lib.mjs';
+import { mandarPost, mandarParaRevision, botones, botonesHecho, fechaBonita } from './revision.mjs';
+
+cargarEnv();
+const CHAT = String(env('TELEGRAM_CHAT_ID'));
+const ARCHIVO = join(RAIZ, 'logs', 'bot-estado.json');
+
+// Estado que sobrevive reinicios: último update leído y el cambio que espera texto.
+let estado = { offset: 0, cambio: null };
+try { estado = { ...estado, ...JSON.parse(readFileSync(ARCHIVO, 'utf8')) }; } catch {}
+const guardar = () => {
+  mkdirSync(join(RAIZ, 'logs'), { recursive: true });
+  writeFileSync(ARCHIVO, JSON.stringify(estado));
+};
+
+const log = (...x) => console.log(new Date().toISOString(), ...x);
+const decir = (text, extra = {}) => telegram('sendMessage', { chat_id: CHAT, text, ...extra });
+
+async function leerPost(id) {
+  const [p] = await supabase(`reserve_posts?id=eq.${encodeURIComponent(id)}&select=*`);
+  return p ?? null;
+}
+
+// Cambia el estado solo si el post sigue en uno de los estados "desde".
+async function moverEstado(id, desde, hacia) {
+  const filas = await supabase(
+    `reserve_posts?id=eq.${encodeURIComponent(id)}&estado=in.(${desde.join(',')})`,
+    { method: 'PATCH', body: { estado: hacia }, prefer: 'return=representation' },
+  );
+  return filas[0] ?? null;
+}
+
+const yaSalio = (p) => ['publicando', 'publicado'].includes(p?.estado);
+
+// ------------------------------------------------------------------ botones
+async function alBoton(q) {
+  const [accion, id] = String(q.data ?? '').split(':');
+  const msg = q.message;
+  const responder = (text, alerta = false) => telegram('answerCallbackQuery', { callback_query_id: q.id, text, show_alert: alerta });
+  const ponerBotones = (reply_markup) =>
+    telegram('editMessageReplyMarkup', { chat_id: CHAT, message_id: msg.message_id, reply_markup }).catch(() => {});
+
+  if (accion === 'x' || !/^[0-9a-f-]{36}$/i.test(id ?? '')) return responder('Este mensaje ya no tiene acciones.');
+  const post = await leerPost(id);
+  if (!post) return responder('Ese post ya no existe.', true);
+
+  if (accion === 'a') {
+    const p = await moverEstado(id, ['borrador', 'error'], 'aprobado');
+    if (!p) return responder(yaSalio(post) ? 'Ese post ya se publicó.' : `Está como "${post.estado}".`, true);
+    await ponerBotones(botonesHecho(id, '✅ Aprobado'));
+    const tarde = new Date(post.fecha_hora) < new Date();
+    return responder(tarde ? '✅ Aprobado. Su hora ya pasó: sale en la siguiente vuelta (9am, 2pm u 8pm).' : `✅ Aprobado para ${fechaBonita(post.fecha_hora)}`, tarde);
+  }
+  if (accion === 'd') {
+    const p = await moverEstado(id, ['borrador', 'aprobado', 'error'], 'descartado');
+    if (!p) return responder(yaSalio(post) ? 'Ese post ya se publicó.' : `Está como "${post.estado}".`, true);
+    await ponerBotones(botonesHecho(id, '❌ Descartado'));
+    return responder('❌ Descartado');
+  }
+  if (accion === 'u') {
+    const p = await moverEstado(id, ['aprobado', 'descartado'], 'borrador');
+    if (!p) return responder(yaSalio(post) ? 'Ya se publicó, no se puede deshacer.' : `Está como "${post.estado}".`, true);
+    await ponerBotones(botones(id));
+    return responder('↩️ Regresó a borrador');
+  }
+  if (accion === 'f') {
+    const fotos = (post.media_urls ?? []).filter((u) => !/\.(mp4|mov|m4v)(\?|$)/i.test(u)).slice(0, 10);
+    if (!fotos.length) return responder('Este post no tiene fotos.', true);
+    await responder('Mandando fotos…');
+    return telegram('sendMediaGroup', {
+      chat_id: CHAT,
+      reply_parameters: { message_id: msg.message_id },
+      media: fotos.map((media) => ({ type: 'photo', media })),
+    }, { espera: 90_000 }).catch((e) => decir(`No pude mandar las fotos: ${e.message}`));
+  }
+  if (accion === 'c') {
+    if (yaSalio(post)) return responder('Ese post ya se publicó.', true);
+    estado.cambio = { id, message_id: msg.message_id };
+    guardar();
+    await responder('✏️ Escribe el cambio');
+    return decir(`✏️ ¿Qué le cambio al post de ${post.venue ?? 'Reserve'} (${post.red}, ${fechaBonita(post.fecha_hora)})?\nEscríbelo en un mensaje, por ejemplo: "más corto", "menciona la capilla", "otro venue".`, {
+      reply_markup: { force_reply: true, input_field_placeholder: '¿Qué le cambio?' },
+    });
+  }
+  return responder('No entendí ese botón.');
+}
+
+// ------------------------------------------------------------ pedir cambio
+async function datosVenue(nombre) {
+  if (!nombre) return null;
+  const tabla = process.env.RESERVE_VENUES_TABLE || 'venues';
+  const [v] = await supabase(`${tabla}?nombre=eq.${encodeURIComponent(nombre)}&select=nombre,datos,fotos&limit=1`).catch(() => []);
+  if (!v) return null;
+  const datos = Object.fromEntries(
+    Object.entries(v.datos ?? {})
+      .filter(([k]) => !CAMPO_PRECIO.test(k))
+      .map(([k, x]) => [k, typeof x === 'string' ? sinPrecios(x) : x])
+      .filter(([, x]) => x !== ''),
+  );
+  return { nombre: v.nombre, ...datos };
+}
+
+async function aplicarCambio(pedido) {
+  const { id, message_id } = estado.cambio;
+  estado.cambio = null;
+  guardar();
+  const post = await leerPost(id);
+  if (!post || yaSalio(post)) return decir('Ese post ya no se puede cambiar.');
+  await decir('⏳ Reescribiendo…');
+  const venue = await datosVenue(post.venue);
+  const prompt = `Reescribe este post de ${post.red} (${post.formato}) de Reserve según lo que pide Marlon.
+
+Lo que pide: ${pedido}
+
+Copy actual:
+${post.copy}
+
+${venue ? `Datos del venue (usa solo estos):\n${JSON.stringify(venue).slice(0, 15000)}\n\n` : ''}Reglas:
+- Sigue el tono y las reglas de CLAUDE.md y conserva el estilo del copy actual (largo, saltos de línea, emojis, hashtags), salvo que pida otra cosa.
+- NUNCA menciones precios, costos, tarifas ni montos. Invita a cotizar en reserve.mx.
+- Si pide otro venue, no lo inventes: dile en una línea que eso se cambia regenerando la semana.
+
+Responde SOLO con el copy nuevo, listo para publicar. Sin comillas ni explicaciones.`;
+  let copy;
+  try {
+    copy = sinPrecios(String(await claudeAsync(prompt)).replace(/^```\w*\n?|```$/g, '').trim());
+  } catch (e) {
+    log('cambio falló', e.message);
+    return decir(`No pude reescribirlo: ${e.message.slice(0, 300)}`);
+  }
+  if (!copy) return decir('Claude no devolvió texto. Intenta pedirlo de otra forma.');
+  const [nuevo] = await supabase(`reserve_posts?id=eq.${encodeURIComponent(id)}`, {
+    method: 'PATCH', body: { copy, estado: 'borrador' }, prefer: 'return=representation',
+  });
+  await telegram('editMessageReplyMarkup', {
+    chat_id: CHAT, message_id,
+    reply_markup: { inline_keyboard: [[{ text: '✏️ Cambiado: ver la versión nueva abajo', callback_data: 'x:0' }]] },
+  }).catch(() => {});
+  await mandarPost(nuevo);
+}
+
+// ---------------------------------------------------------------- mensajes
+async function alMensaje(m) {
+  const texto = String(m.text ?? '').trim();
+  if (/^\/(start|ayuda|help)\b/.test(texto)) {
+    return decir('Soy el bot de Reserve.\n\nCada domingo te mando los posts de la semana con botones:\n✅ Aprobar: se publica solo a su hora.\n❌ Descartar: no se publica.\n✏️ Pedir cambio: me escribes qué cambiar y Claude lo reescribe.\n🖼 Ver fotos: todas las fotos del post.\n\n/pendientes: te reenvío los borradores que faltan.');
+  }
+  if (/^\/pendientes\b/.test(texto)) {
+    const posts = await supabase(`reserve_posts?estado=eq.borrador&fecha_hora=gte.${encodeURIComponent(new Date().toISOString())}&order=fecha_hora.asc&select=*`);
+    if (!posts.length) return decir('No hay borradores pendientes. 🎉');
+    return mandarParaRevision(posts, { titulo: `📝 ${posts.length} borradores pendientes:` });
+  }
+  if (estado.cambio && texto) return aplicarCambio(texto);
+  return decir('Usa los botones de cada post, o /pendientes para ver los borradores. /ayuda para más.');
+}
+
+// -------------------------------------------------------------------- ciclo
+log('bot de Reserve escuchando');
+let ultimoError = 0;
+for (;;) {
+  try {
+    const updates = await telegram('getUpdates', {
+      offset: estado.offset, timeout: 50, allowed_updates: ['message', 'callback_query'],
+    }, { espera: 65_000 });
+    for (const u of updates) {
+      estado.offset = u.update_id + 1;
+      guardar();
+      try {
+        if (u.callback_query) {
+          if (String(u.callback_query.message?.chat?.id) !== CHAT) continue;
+          await alBoton(u.callback_query);
+        } else if (u.message) {
+          if (String(u.message.chat?.id) !== CHAT) continue; // nadie más le da órdenes
+          await alMensaje(u.message);
+        }
+      } catch (e) {
+        log('error atendiendo', u.update_id, e.message);
+        await decir(`⚠️ Algo falló: ${e.message.slice(0, 300)}`).catch(() => {});
+      }
+    }
+  } catch (e) {
+    if (Date.now() - ultimoError > 60_000) log('error leyendo Telegram', e.message);
+    ultimoError = Date.now();
+    await dormir(5000);
+  }
+}

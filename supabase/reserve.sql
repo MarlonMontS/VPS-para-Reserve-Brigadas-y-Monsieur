@@ -12,13 +12,18 @@ create table if not exists public.reserve_posts (
   idea_visual     text,                                 -- qué necesita el diseño
   media_urls      text[] not null default '{}',         -- links públicos a imágenes o video
   estado          text not null default 'borrador'
-                  check (estado in ('borrador', 'aprobado', 'publicando', 'publicado', 'error')),
+                  check (estado in ('borrador', 'aprobado', 'descartado', 'publicando', 'publicado', 'error')),
   link_publicado  text,
   error           text,
   publicado_en    timestamptz,
   creado          timestamptz not null default now(),
   actualizado     timestamptz not null default now()
 );
+
+-- Para tablas ya creadas: "descartado" (lo usa el bot de Telegram al descartar).
+alter table public.reserve_posts drop constraint if exists reserve_posts_estado_check;
+alter table public.reserve_posts add constraint reserve_posts_estado_check
+  check (estado in ('borrador', 'aprobado', 'descartado', 'publicando', 'publicado', 'error'));
 
 create index if not exists reserve_posts_cola on public.reserve_posts (estado, fecha_hora);
 

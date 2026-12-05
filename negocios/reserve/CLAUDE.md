@@ -33,7 +33,12 @@ reales. Estas reglas aplican cuando no hay ejemplos:
   semana como borrador. Cada post es de un venue real y lleva sus fotos.
 - `scripts/estilo-redes.mjs`: lee los últimos posts reales de Instagram (Meta) y
   TikTok (Publer) para copiar su estilo.
-- `scripts/publicar.mjs`: publica los aprobados cuya hora ya llegó.
+- `scripts/publicar.mjs`: publica los aprobados cuya hora ya llegó y avisa por
+  Telegram.
+- `scripts/bot.mjs` + `scripts/revision.mjs`: el bot de Telegram (servicio
+  `reserve-bot`). Manda cada borrador con botones: aprobar, descartar, pedir
+  cambio (te piden reescribir un copy) y ver fotos.
+- `scripts/avisar.mjs`: avisos de n8n a Telegram.
 - Datos en Supabase, tabla `reserve_posts`. Llaves en `.env` (nunca lo leas ni
   lo copies a otro lado).
 - n8n dispara estos scripts por SSH con el usuario `reserve`.

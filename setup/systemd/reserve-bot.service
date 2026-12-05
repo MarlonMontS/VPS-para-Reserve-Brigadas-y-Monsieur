@@ -1,0 +1,21 @@
+# Bot de Telegram de Reserve (aprobar, descartar y pedir cambios a los posts).
+# Lo instala y reinicia setup/desplegar.sh. Ver qué hace:
+#   sudo journalctl -u reserve-bot -f
+[Unit]
+Description=Reserve · bot de Telegram para aprobar posts
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=reserve
+Group=reserve
+WorkingDirectory=/opt/negocios/reserve
+Environment=HOME=__HOME__
+ExecStart=/usr/bin/env node scripts/bot.mjs
+Restart=always
+RestartSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

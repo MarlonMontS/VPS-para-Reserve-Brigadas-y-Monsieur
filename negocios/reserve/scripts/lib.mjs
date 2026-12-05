@@ -2,7 +2,7 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { homedir } from 'node:os';
 
 export const RAIZ = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -104,6 +104,34 @@ export async function publerTrabajo(jobId, { intentos = 60, cada = 5000 } = {}) 
   throw new Error(`Publer: el trabajo ${jobId} no terminó a tiempo`);
 }
 
+// Reserve no publica precios en redes. Esto detecta montos de dinero.
+export const PRECIO = /\$\s?\d|\b\d[\d.,]*\s?(k\b|mil\b|mxn\b|pesos?\b|usd\b|dlls?\b|d[oó]lares\b)|\bmxn\b|\bpesos\b/i;
+export const CAMPO_PRECIO = /precio|costo|tarifa|price|cost|rate|cotizaci/i;
+
+// Quita las frases que mencionan dinero; deja el resto del texto igual.
+export function sinPrecios(texto) {
+  return String(texto ?? '')
+    .split('\n')
+    .map((linea) => linea.split(/(?<=[.!?])\s+/).filter((frase) => !PRECIO.test(frase)).join(' '))
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+// Bot de Telegram de Reserve (token y chat en el .env).
+export async function telegram(metodo, cuerpo = {}, { espera = 30_000 } = {}) {
+  const base = process.env.TELEGRAM_URL || 'https://api.telegram.org'; // se cambia solo para pruebas
+  const r = await fetch(`${base}/bot${env('TELEGRAM_BOT_TOKEN')}/${metodo}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(cuerpo),
+    signal: AbortSignal.timeout(espera),
+  });
+  const json = await r.json().catch(() => ({}));
+  if (!json.ok) throw new Error(`Telegram ${metodo}: ${json.description ?? r.status}`);
+  return json.result;
+}
+
 // Corre Claude Code sin intervención dentro de la carpeta del negocio, así
 // lee su CLAUDE.md (tono, reglas). Devuelve el texto de la respuesta.
 export function claude(prompt) {
@@ -116,6 +144,33 @@ export function claude(prompt) {
   const salida = JSON.parse(r.stdout);
   if (salida.is_error) throw new Error(`claude: ${salida.result}`);
   return salida.result;
+}
+
+// Igual que claude(), pero sin bloquear (el bot sigue atendiendo botones mientras).
+export function claudeAsync(prompt) {
+  const bin = process.env.CLAUDE_BIN || join(homedir(), '.local/bin/claude');
+  const args = ['-p', prompt, '--output-format', 'json'];
+  if (process.env.CLAUDE_MODEL) args.push('--model', process.env.CLAUDE_MODEL);
+  return new Promise((resolver, rechazar) => {
+    const hijo = spawn(bin, args, { cwd: RAIZ, stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    let err = '';
+    const reloj = setTimeout(() => hijo.kill('SIGTERM'), 15 * 60 * 1000);
+    hijo.stdout.on('data', (d) => (out += d));
+    hijo.stderr.on('data', (d) => (err += d));
+    hijo.on('error', (e) => { clearTimeout(reloj); rechazar(e); });
+    hijo.on('close', (codigo) => {
+      clearTimeout(reloj);
+      if (codigo !== 0) return rechazar(new Error(`claude terminó con código ${codigo}: ${err.slice(-500)}`));
+      try {
+        const salida = JSON.parse(out);
+        if (salida.is_error) return rechazar(new Error(`claude: ${salida.result}`));
+        resolver(salida.result);
+      } catch (e) {
+        rechazar(e);
+      }
+    });
+  });
 }
 
 // Saca el primer arreglo/objeto JSON de un texto (Claude a veces agrega ```json).
