@@ -1,0 +1,14 @@
+{
+  "name": "reserve-contenido",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "description": "Motor de contenido de Reserve: datos -> brief -> generacion -> render -> publicacion -> ledger",
+  "dependencies": {
+    "framer-api": "^0.1.29",
+    "playwright-core": "^1.62.1"
+  },
+  "scripts": {
+    "test": "node --test \"test/**/*.test.mjs\""
+  }
+}

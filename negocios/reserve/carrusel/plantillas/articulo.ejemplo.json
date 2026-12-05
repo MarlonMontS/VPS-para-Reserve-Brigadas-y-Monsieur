@@ -1,0 +1,12 @@
+{
+  "_como_se_usa": "Copia este archivo a cola/blog/<slug>.json, llénalo desde un brief y publícalo con: node scripts/publish-blog.mjs cola/blog/<slug>.json",
+  "slug": "solo-minusculas-numeros-y-guiones",
+  "titulo": "Título del artículo, tal cual aparece en la página",
+  "about": "Subtítulo de la tarjeta del blog. Máximo 160 caracteres.",
+  "portada": "https://framerusercontent.com/images/xxx.jpg  — o una ruta local a un archivo, que se sube sola",
+  "contenido_html": "<h4>Encabezado</h4><p>Párrafo.</p><ul><li>Punto</li></ul>",
+  "read_time": "opcional — si se omite se calcula a 200 palabras por minuto",
+  "publish_date": "opcional — si se omite se usa hoy, en formato '03 abril 2026'",
+  "writer": { "nombre": "", "rol": "", "imagen": "" },
+  "brief_id": "venue:<slug>:<angulo> — de dónde salió, para el ledger"
+}
