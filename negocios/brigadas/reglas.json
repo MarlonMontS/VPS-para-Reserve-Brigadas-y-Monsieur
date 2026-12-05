@@ -1,0 +1,23 @@
+{
+  "_ayuda": "Reglas de BRI · Alertas. Cada regla compara los números de HOY de cada anuncio. Montos en pesos. Nada se ejecuta sin tu 'sí' en Telegram.",
+  "tope_presupuesto_diario": 1500,
+  "horas_para_vencer": 6,
+  "reglas": [
+    {
+      "nombre": "Gasto sin resultados",
+      "si": { "gasto_min": 150, "resultados_max": 0 },
+      "accion": "pausar_anuncio"
+    },
+    {
+      "nombre": "Costo por resultado alto",
+      "si": { "gasto_min": 200, "costo_por_resultado_min": 80 },
+      "accion": "pausar_anuncio"
+    },
+    {
+      "nombre": "Anuncio ganador",
+      "si": { "resultados_min": 5, "costo_por_resultado_max": 25 },
+      "accion": "subir_presupuesto",
+      "porcentaje": 20
+    }
+  ]
+}

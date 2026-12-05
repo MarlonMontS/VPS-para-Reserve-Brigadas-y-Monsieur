@@ -1,0 +1,29 @@
+# Reserve
+
+Esta carpeta es solo de **Reserve** (reserve.mx). No leas ni modifiques nada
+fuera de `/opt/negocios/reserve`. Brigadas y Monsieur son otros negocios y no
+existen para esta carpeta.
+
+## Qué es Reserve
+<!-- TODO Marlon: 3-4 líneas. Qué es reserve.mx, para quién, en qué ciudades. -->
+Plataforma de reservas de venues en México (reserve.mx).
+
+## Tono en redes
+<!-- TODO Marlon: ajusta con ejemplos reales de posts que te gustaron. -->
+- Español de México, cercano, sin sonar a anuncio.
+- Frases cortas. Un emoji como máximo por párrafo.
+- Siempre termina con una llamada a reservar en reserve.mx.
+- Hashtags: 5 a 8, mezclando ciudad, tipo de venue y #reservemx.
+
+## Reglas
+- Nunca inventes precios, promociones ni horarios de un venue. Si no están en
+  los datos, no los menciones.
+- No menciones a la competencia.
+- No uses el nombre de un venue que no esté en la lista que te pasan.
+
+## Cómo está armado
+- `scripts/fabrica-semanal.mjs`: genera los 21 posts de la semana como borrador.
+- `scripts/publicar.mjs`: publica los aprobados cuya hora ya llegó.
+- Datos en Supabase, tabla `reserve_posts`. Llaves en `.env` (nunca lo leas ni
+  lo copies a otro lado).
+- n8n dispara estos scripts por SSH con el usuario `reserve`.
