@@ -4,7 +4,7 @@
 //
 //   node scripts/publicar.mjs           # publica lo que toca ahora
 //   node scripts/publicar.mjs --prueba  # solo dice qué publicaría
-import { cargarEnv, env, supabase, graph, publer, publerTrabajo, dormir, salir } from './lib.mjs';
+import { cargarEnv, env, supabase, graph, publer, publerTrabajo, telegram, dormir, salir } from './lib.mjs';
 
 cargarEnv();
 const PRUEBA = process.argv.includes('--prueba');
@@ -157,5 +157,10 @@ for (const post of pendientes) {
     await supabase(`reserve_posts?id=eq.${post.id}`, { method: 'PATCH', body: { estado: 'error', error: e.message } });
     errores.push({ id: post.id, red: post.red, venue: post.venue, error: e.message });
   }
+}
+// Aviso de lo publicado (los errores te llegan por RES · Errores).
+if (publicados.length && process.env.TELEGRAM_BOT_TOKEN && process.env.TELEGRAM_CHAT_ID) {
+  const texto = `🚀 Publicado:\n${publicados.map((p) => `• ${p.red}: ${p.link}`).join('\n')}`;
+  await telegram('sendMessage', { chat_id: process.env.TELEGRAM_CHAT_ID, text: texto, link_preview_options: { is_disabled: true } }).catch(() => {});
 }
 salir({ ok: errores.length === 0, publicados, errores });

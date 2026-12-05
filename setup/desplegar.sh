@@ -30,6 +30,23 @@ if [[ -f "$BASE/reserve/package.json" ]]; then
   sudo -u reserve -H bash -c "cd '$BASE/reserve' && npm ci --no-audit --no-fund --omit=dev"
 fi
 
+# Bot de Telegram de Reserve: corre siempre como servicio. Solo arranca si ya
+# hay token y chat en el .env (si no, queda instalado y apagado).
+if [[ -f "$BASE/reserve/scripts/bot.mjs" ]]; then
+  info "Instalando el bot de Telegram de Reserve"
+  home_reserve=$(getent passwd reserve | cut -d: -f6)
+  sed "s|__HOME__|$home_reserve|" "$REPO_DIR/setup/systemd/reserve-bot.service" > /etc/systemd/system/reserve-bot.service
+  systemctl daemon-reload
+  if grep -q '^TELEGRAM_BOT_TOKEN=.' "$BASE/reserve/.env" && grep -q '^TELEGRAM_CHAT_ID=.' "$BASE/reserve/.env"; then
+    systemctl enable --quiet reserve-bot
+    systemctl restart reserve-bot
+    sleep 2
+    systemctl is-active --quiet reserve-bot && info "Bot de Reserve encendido" || aviso "El bot de Reserve no arrancó: sudo journalctl -u reserve-bot -n 30"
+  else
+    aviso "Falta TELEGRAM_BOT_TOKEN o TELEGRAM_CHAT_ID en $BASE/reserve/.env: el bot queda apagado."
+  fi
+fi
+
 if [[ -f "$BASE/brigadas/remotion/package.json" ]]; then
   info "Instalando dependencias de Remotion (brigadas)"
   sudo -u brigadas -H bash -c "cd '$BASE/brigadas/remotion' && npm install --no-audit --no-fund && npx remotion browser ensure"

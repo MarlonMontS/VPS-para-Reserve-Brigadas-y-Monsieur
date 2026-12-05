@@ -12,9 +12,10 @@
 // Mientras no haya videos, solo hace posts y carruseles.
 // También lee los últimos posts reales de Instagram y TikTok (estilo-redes.mjs)
 // para que los copys nuevos suenen y se vean igual que la cuenta.
-import { cargarEnv, supabase, claude, extraerJson, salir } from './lib.mjs';
+import { cargarEnv, supabase, claude, extraerJson, salir, CAMPO_PRECIO, sinPrecios } from './lib.mjs';
 import { sincronizarVenues } from './venues-framer.mjs';
 import { ejemplosDeEstilo, resumenEstilo } from './estilo-redes.mjs';
+import { mandarParaRevision } from './revision.mjs';
 
 cargarEnv();
 const args = process.argv.slice(2);
@@ -53,20 +54,6 @@ async function venues() {
     console.error(`No pude leer la tabla ${tabla}: ${e.message}`);
     return [];
   }
-}
-
-// Reserve no publica precios en redes. Esto detecta montos de dinero.
-const PRECIO = /\$\s?\d|\b\d[\d.,]*\s?(k\b|mil\b|mxn\b|pesos?\b|usd\b|dlls?\b|d[oó]lares\b)|\bmxn\b|\bpesos\b/i;
-const CAMPO_PRECIO = /precio|costo|tarifa|price|cost|rate|cotizaci/i;
-
-// Quita las frases que mencionan dinero; deja el resto del texto igual.
-function sinPrecios(texto) {
-  return String(texto ?? '')
-    .split('\n')
-    .map((linea) => linea.split(/(?<=[.!?])\s+/).filter((frase) => !PRECIO.test(frase)).join(' '))
-    .join('\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
 }
 
 const normalizar = (t) =>
@@ -210,5 +197,16 @@ const posts = franjas.map((f, i) => validar(respuesta[i], f, i, conFotos, buscar
 const sinFotos = posts.filter((p) => !p.media_urls.length).length;
 
 if (PRUEBA) salir({ ok: true, prueba: true, semana: lunes, framer, estilo: resumenEstilo(estilo), sin_fotos: sinFotos, precios_quitados: preciosQuitados, posts });
-await supabase('reserve_posts', { method: 'POST', body: posts, prefer: 'return=minimal' });
-salir({ ok: true, semana: lunes, creados: posts.length, sin_fotos: sinFotos, precios_quitados: preciosQuitados, framer, estilo: resumenEstilo(estilo) });
+const creados = await supabase('reserve_posts', { method: 'POST', body: posts, prefer: 'return=representation' });
+
+// Te manda cada borrador a Telegram con sus botones (aprobar, descartar, cambiar).
+let telegram = null;
+if (process.env.TELEGRAM_BOT_TOKEN && process.env.TELEGRAM_CHAT_ID) {
+  try {
+    creados.sort((a, b) => a.fecha_hora.localeCompare(b.fecha_hora));
+    telegram = { enviados: await mandarParaRevision(creados, { titulo: `📝 Posts de la semana del ${lunes}. Revisa cada uno:` }) };
+  } catch (e) {
+    telegram = { error: e.message }; // los borradores ya están guardados; /pendientes los reenvía
+  }
+}
+salir({ ok: true, semana: lunes, creados: creados.length, sin_fotos: sinFotos, precios_quitados: preciosQuitados, framer, estilo: resumenEstilo(estilo), telegram });
