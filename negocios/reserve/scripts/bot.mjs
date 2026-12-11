@@ -13,6 +13,7 @@ import { readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { RAIZ, cargarEnv, env, supabase, telegram, telegramArchivos, claudeAsync, extraerJson, sinPrecios, CAMPO_PRECIO, fotoLigera, dormir } from './lib.mjs';
 import { mandarPost, mandarParaRevision, botones, botonesHecho, fechaBonita } from './revision.mjs';
+import { llevaDiseno, renderizar, fotosConCalidad, MIN_FOTOS } from './diseno.mjs';
 
 cargarEnv();
 const CHAT = String(env('TELEGRAM_CHAT_ID'));
@@ -74,7 +75,7 @@ async function alBoton(q) {
   if (accion === 'u') {
     const p = await moverEstado(id, ['aprobado', 'descartado'], 'borrador');
     if (!p) return responder(yaSalio(post) ? 'Ya se publicó, no se puede deshacer.' : `Está como "${post.estado}".`, true);
-    await ponerBotones(botones(id));
+    await ponerBotones(botones(id, post));
     return responder('↩️ Regresó a borrador');
   }
   if (accion === 'f') {
@@ -107,6 +108,32 @@ async function alBoton(q) {
     } catch (e) {
       return decir(`No pude mandar las fotos: ${e.message}`);
     }
+  }
+  if (accion === 'v') {
+    if (!llevaDiseno(post)) {
+      return responder(`El diseño (portada y cierre) es para carruseles de ${MIN_FOTOS} fotos o más. Este sale con las fotos tal cual.`, true);
+    }
+    await responder('Armando el diseño…');
+    let hecho;
+    try {
+      hecho = await renderizar(post);
+      const form = new FormData();
+      form.append('chat_id', CHAT);
+      form.append('reply_parameters', JSON.stringify({ message_id: msg.message_id }));
+      const media = hecho.archivos.slice(0, 10).map((archivo, i) => {
+        form.append(`s${i}`, new Blob([readFileSync(archivo)], { type: 'image/jpeg' }), `slide${i + 1}.jpg`);
+        return { type: 'photo', media: `attach://s${i}` };
+      });
+      media[0].caption = `🎨 Así sale en ${post.red} (${hecho.formato}). Para cambiar una foto usa 🖼 Ver fotos.`;
+      form.append('media', JSON.stringify(media));
+      await telegramArchivos('sendMediaGroup', form);
+    } catch (e) {
+      log('ver diseño falló', e.message);
+      return decir(`No pude armar el diseño: ${e.message.slice(0, 300)}`);
+    } finally {
+      hecho?.borrar();
+    }
+    return;
   }
   if (accion === 'c') {
     if (yaSalio(post)) return responder('Ese post ya se publicó.', true);
@@ -191,7 +218,15 @@ async function fotosLibres(post, media) {
   const [v] = await supabase(`${tabla}?nombre=eq.${encodeURIComponent(post.venue)}&select=fotos&limit=1`).catch(() => []);
   const fuera = new Set((await supabase('fotos_excluidas?select=url').catch(() => [])).map((x) => x.url));
   const usadas = new Set(media.map(sinParametros));
-  return (v?.fotos ?? []).filter((u) => esJpgBase(u) && !fuera.has(sinParametros(u)) && !usadas.has(sinParametros(u)));
+  const libres = (v?.fotos ?? []).filter((u) => esJpgBase(u) && !fuera.has(sinParametros(u)) && !usadas.has(sinParametros(u)));
+  // Solo las que dan la calidad para redes (las medidas ya están guardadas casi siempre).
+  try {
+    const buenas = await fotosConCalidad(libres);
+    return libres.filter((u) => buenas.has(sinParametros(u)));
+  } catch (e) {
+    log('no pude medir la calidad', e.message);
+    return libres;
+  }
 }
 
 // Guarda las fotos nuevas del post y te lo reenvía con sus botones.
@@ -206,7 +241,8 @@ async function guardarFotos(post, media, mensajePost, aviso) {
     chat_id: CHAT, message_id: mensajePost,
     reply_markup: { inline_keyboard: [[{ text: '📸 Fotos cambiadas: ver la versión nueva abajo', callback_data: 'x:0' }]] },
   }).catch(() => {});
-  await decir(aviso);
+  const sinDiseno = nuevo.formato === 'carrusel' && !llevaDiseno(nuevo);
+  await decir(sinDiseno ? `${aviso}\n⚠️ Con menos de ${MIN_FOTOS} fotos el carrusel sale sin la portada ni el cierre de Reserve.` : aviso);
   await mandarPost(nuevo);
 }
 

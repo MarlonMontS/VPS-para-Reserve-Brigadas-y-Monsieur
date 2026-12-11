@@ -1,10 +1,13 @@
 // RES · Publicar: toma los posts "aprobado" cuya hora ya llegó y los publica
 // en su red (Instagram, Facebook o TikTok). Los marca "publicado" con su link,
 // o "error" con el motivo. n8n lo corre a las 9am, 2pm y 8pm.
+// Los carruseles salen con el diseño de Reserve (portada "Wedding Venue" y
+// cierre con el nombre del venue): ver diseno.mjs.
 //
 //   node scripts/publicar.mjs           # publica lo que toca ahora
 //   node scripts/publicar.mjs --prueba  # solo dice qué publicaría
 import { cargarEnv, env, supabase, graph, publer, publerTrabajo, telegram, fotoLigera, medidasJpg, dormir, salir } from './lib.mjs';
+import { llevaDiseno, disenarYSubir } from './diseno.mjs';
 
 cargarEnv();
 const PRUEBA = process.argv.includes('--prueba');
@@ -160,11 +163,16 @@ for (const post of pendientes) {
     method: 'PATCH', body: { estado: 'publicando' }, prefer: 'return=representation',
   });
   if (!apartado.length) continue;
+  let slides = null;
   try {
     if (!post.media_urls?.length) throw new Error('El post no tiene imágenes ni video (media_urls vacío)');
     post.media_urls = post.media_urls.map(fotoLigera); // también para posts viejos
     const publicar = REDES[post.red];
     if (!publicar) throw new Error(`Red desconocida: ${post.red}`);
+    if (llevaDiseno(post)) {
+      slides = await disenarYSubir(post);
+      post.media_urls = slides.urls; // solo para publicar; en Supabase quedan las fotos originales
+    }
     const link = await publicar(post);
     await supabase(`reserve_posts?id=eq.${post.id}`, {
       method: 'PATCH', body: { estado: 'publicado', link_publicado: link, publicado_en: new Date().toISOString(), error: null },
@@ -173,6 +181,9 @@ for (const post of pendientes) {
   } catch (e) {
     await supabase(`reserve_posts?id=eq.${post.id}`, { method: 'PATCH', body: { estado: 'error', error: e.message } });
     errores.push({ id: post.id, red: post.red, venue: post.venue, error: e.message });
+  } finally {
+    // Las redes ya copiaron las imágenes: el bucket no se va llenando.
+    await slides?.borrar();
   }
 }
 // Aviso de lo publicado (los errores te llegan por RES · Errores).

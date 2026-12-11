@@ -74,3 +74,10 @@ create table if not exists public.fotos_excluidas (
 alter table public.fotos_excluidas enable row level security;
 revoke all on public.fotos_excluidas from anon, authenticated;
 grant select, insert, update, delete on public.fotos_excluidas to service_role;
+
+-- Slides de los carruseles con diseño (scripts/diseno.mjs). Público porque
+-- Instagram y Facebook bajan las imágenes de un link. Solo viven mientras se
+-- publica: el script las borra al terminar. Solo el servidor (service_role) sube.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('carruseles', 'carruseles', true, 8388608, array['image/jpeg'])
+on conflict (id) do update set public = true, file_size_limit = 8388608, allowed_mime_types = array['image/jpeg'];

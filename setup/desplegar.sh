@@ -28,6 +28,11 @@ done
 if [[ -f "$BASE/reserve/package.json" ]]; then
   info "Instalando dependencias de Reserve (Framer)"
   sudo -u reserve -H bash -c "cd '$BASE/reserve' && npm ci --no-audit --no-fund --omit=dev"
+  # Chromium sin ventana para dibujar los carruseles (diseno.mjs). Se baja una
+  # vez a ~/.cache/ms-playwright del usuario reserve; si ya está, no hace nada.
+  info "Instalando Chromium para los carruseles de Reserve"
+  sudo -u reserve -H bash -c "cd '$BASE/reserve' && npx --no-install playwright-core install --only-shell chromium" >/dev/null \
+    || aviso "No pude instalar Chromium: los carruseles de Reserve no van a salir con diseño."
 fi
 
 # Bot de Telegram de Reserve: corre siempre como servicio. Solo arranca si ya
