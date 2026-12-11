@@ -20,10 +20,12 @@ export function textoPost(post) {
   return `${cabeza}\n\n${post.copy}`.slice(0, 4000);
 }
 
-export const botones = (id) => ({
+// post: para saber si es carrusel (esos llevan además "Ver diseño").
+export const botones = (id, post) => ({
   inline_keyboard: [
     [{ text: '✅ Aprobar', callback_data: `a:${id}` }, { text: '❌ Descartar', callback_data: `d:${id}` }],
     [{ text: '✏️ Pedir cambio', callback_data: `c:${id}` }, { text: '🖼 Ver fotos', callback_data: `f:${id}` }],
+    ...(post?.formato === 'carrusel' ? [[{ text: '🎨 Ver diseño', callback_data: `v:${id}` }]] : []),
   ],
 });
 
@@ -37,7 +39,7 @@ export async function mandarPost(post) {
   return telegram('sendMessage', {
     chat_id: env('TELEGRAM_CHAT_ID'),
     text: textoPost(post),
-    reply_markup: botones(post.id),
+    reply_markup: botones(post.id, post),
     link_preview_options: foto
       ? { url: foto, prefer_large_media: true, show_above_text: true }
       : { is_disabled: true },

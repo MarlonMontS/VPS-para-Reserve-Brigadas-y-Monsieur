@@ -23,6 +23,9 @@ negocios/                  Lo que termina en /opt/negocios/<negocio>
     scripts/estilo-redes.mjs      últimos posts reales de IG y TikTok (estilo a copiar)
     scripts/fabrica-semanal.mjs   21 posts de la semana (venues reales + fotos) → borrador
     scripts/publicar.mjs          publica los aprobados (IG, FB, TikTok vía Publer)
+    scripts/diseno.mjs            carruseles con el diseño de Reserve (portada y cierre)
+    scripts/bot.mjs               bot de Telegram para revisar y aprobar borradores
+    carrusel/                     generador de carruseles (plantillas, fuentes, render, calidad)
   brigadas/                CLAUDE.md, .env.example, reglas.json, remotion/, clips/, listos/
     remotion/              Plantilla1 y Plantilla2 (1080×1920), render.mjs
     scripts/videos-dia.sh         Drive → render → Drive
@@ -32,7 +35,7 @@ negocios/                  Lo que termina en /opt/negocios/<negocio>
   monsieur/                CLAUDE.md, .env.example (pendiente: qué automatizar con Marco)
 
 supabase/
-  reserve.sql              tablas reserve_posts y venues
+  reserve.sql              tablas reserve_posts, venues, fotos_excluidas y bucket carruseles
   brigadas.sql             tablas bri_meta_insights, bri_sugerencias y vista bri_campanas_dia
 
 n8n/workflows/             Flujos listos para importar (RES · / BRI · / MON ·)

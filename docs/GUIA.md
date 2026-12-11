@@ -169,12 +169,15 @@ cd /opt/negocios/reserve && sudo -u reserve -H node scripts/fabrica-semanal.mjs 
 Si te gusta el resultado, ajusta el tono en `CLAUDE.md` y córrela de verdad
 (sin `--prueba`). Quedan 21 posts en `reserve_posts` con estado `borrador`.
 
-**C. Tu revisión.** En Supabase (Table Editor) o en tu app de Lovable: sube
-las imágenes o el video, pon sus links públicos en `media_urls` y cambia
-`estado` a `aprobado`. Lo que siga en borrador nunca se publica.
+**C. Tu revisión.** Te llega cada borrador por Telegram con botones: aprobar,
+descartar, pedir cambio, ver fotos y, en los carruseles, **🎨 Ver diseño** (las
+slides tal como van a salir). Lo que siga en borrador nunca se publica.
 
-> Pendiente: que Lovable o Creatomate llene `media_urls` en automático usando
-> `hook` e `idea_visual`. Mientras, se hace en tu revisión.
+Los carruseles salen con el diseño de Reserve: portada de dos fotos con
+"Wedding Venue" y la ciudad, fotos a sangre y cierre con el nombre del venue,
+la capacidad (solo Morelia y Pátzcuaro) y "Más información en reserve.mx".
+4:5 en Instagram y Facebook, 9:16 en TikTok. Solo entran fotos que pasan el
+control de calidad de `carrusel/lib/calidad.mjs` (las chicas o borrosas no).
 
 **D. Publicar.** Para ver qué saldría sin publicar nada:
 

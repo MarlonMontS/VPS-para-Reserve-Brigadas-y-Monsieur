@@ -40,9 +40,13 @@ const CHROMES = [
 ]
 
 function chromePath() {
+  if (process.env.CHROME_PATH) return process.env.CHROME_PATH
   const p = CHROMES.find((c) => c && existsSync(c))
-  if (!p) throw new Error("No encontré Chrome. Instálalo o define la ruta en lib/calidad.mjs")
-  return p
+  if (p) return p
+  // En el servidor (Linux) se usa el Chromium de Playwright, que instala
+  // setup/desplegar.sh con: npx playwright-core install --only-shell chromium
+  if (process.platform !== "win32") return undefined
+  throw new Error("No encontré Chrome. Instálalo o define la ruta en lib/calidad.mjs")
 }
 
 /**

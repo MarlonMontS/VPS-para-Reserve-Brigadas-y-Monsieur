@@ -35,9 +35,13 @@ reales. Estas reglas aplican cuando no hay ejemplos:
   TikTok (Publer) para copiar su estilo.
 - `scripts/publicar.mjs`: publica los aprobados cuya hora ya llegó y avisa por
   Telegram.
+- `scripts/diseno.mjs`: los carruseles salen con el diseño de Reserve (portada
+  "Wedding Venue" + ciudad, cierre con nombre, capacidad y "Más información en
+  reserve.mx"). Usa el render y las plantillas de `carrusel/`. Solo entran
+  fotos que pasan `carrusel/lib/calidad.mjs`.
 - `scripts/bot.mjs` + `scripts/revision.mjs`: el bot de Telegram (servicio
   `reserve-bot`). Manda cada borrador con botones: aprobar, descartar, pedir
-  cambio (te piden reescribir un copy) y ver fotos. Las fotos que Marlon quita
+  cambio (te piden reescribir un copy), ver fotos y ver diseño. Las fotos que Marlon quita
   quedan en la tabla `fotos_excluidas` y la fábrica ya no las usa.
 - `scripts/avisar.mjs`: avisos de n8n a Telegram.
 - Datos en Supabase, tabla `reserve_posts`. Llaves en `.env` (nunca lo leas ni

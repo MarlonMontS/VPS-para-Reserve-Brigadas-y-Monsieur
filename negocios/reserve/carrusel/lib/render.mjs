@@ -28,9 +28,13 @@ const CHROMES = [
 ]
 
 function chromePath() {
+  if (process.env.CHROME_PATH) return process.env.CHROME_PATH
   const p = CHROMES.find((c) => c && existsSync(c))
-  if (!p) throw new Error("No encontré Chrome. Instálalo o define la ruta en lib/render.mjs")
-  return p
+  if (p) return p
+  // En el servidor (Linux) se usa el Chromium de Playwright, que instala
+  // setup/desplegar.sh con: npx playwright-core install --only-shell chromium
+  if (process.platform !== "win32") return undefined
+  throw new Error("No encontré Chrome. Instálalo o define la ruta en lib/render.mjs")
 }
 
 const esc = (s) =>
@@ -106,7 +110,8 @@ export async function render(spec, destino, formato = "4:5") {
   const fmt = FORMATOS[formato]
   if (!fmt) throw new Error(`Formato desconocido: ${formato}. Hay: ${Object.keys(FORMATOS).join(", ")}`)
   mkdirSync(destino, { recursive: true })
-  const tmp = path.join(RAIZ, "._render.html")
+  // Un archivo por corrida: el bot y la publicación pueden renderizar a la vez.
+  const tmp = path.join(RAIZ, `._render-${process.pid}-${Date.now()}.html`)
 
   const navegador = await chromium.launch({ executablePath: chromePath() })
   const pagina = await navegador.newPage({ viewport: { width: fmt.ancho, height: fmt.alto }, deviceScaleFactor: 1 })

@@ -8,7 +8,9 @@
 //   node scripts/fabrica-semanal.mjs --sin-framer  # no sincroniza venues antes
 //
 // Antes de escribir, copia los venues de Framer a Supabase (venues-framer.mjs).
-// Cada post es de un venue real y lleva sus fotos de Framer en media_urls.
+// Cada post es de un venue real y lleva sus fotos de Framer en media_urls (solo
+// las que dan la calidad para redes). Los carruseles salen con el diseño de
+// Reserve al publicarse (diseno.mjs).
 // Mientras no haya videos, solo hace posts y carruseles.
 // También lee los últimos posts reales de Instagram y TikTok (estilo-redes.mjs)
 // para que los copys nuevos suenen y se vean igual que la cuenta.
@@ -16,6 +18,7 @@ import { cargarEnv, supabase, claude, extraerJson, salir, CAMPO_PRECIO, sinPreci
 import { sincronizarVenues } from './venues-framer.mjs';
 import { ejemplosDeEstilo, resumenEstilo } from './estilo-redes.mjs';
 import { mandarParaRevision } from './revision.mjs';
+import { fotosConCalidad, MIN_FOTOS, MAX_FOTOS } from './diseno.mjs';
 
 cargarEnv();
 const args = process.argv.slice(2);
@@ -63,15 +66,21 @@ const normalizar = (t) =>
 const esJpg = (url) => /\.jpe?g(\?|$)/i.test(url);
 // Fotos que quitaste desde Telegram (tabla fotos_excluidas): no se vuelven a usar.
 let excluidas = new Set();
-const fotosAptas = (venue) => (venue?.fotos ?? []).filter((u) => esJpg(u) && !excluidas.has(String(u).split('?')[0]));
+// Fotos que dan la calidad para redes (carrusel/lib/calidad.mjs). Las borrosas o
+// chicas, que en reserve.mx se ven bien pero en el feed no, no entran.
+let conCalidad = new Set();
+const base = (u) => String(u).split('?')[0];
+const fotosAptas = (venue) =>
+  (venue?.fotos ?? []).filter((u) => esJpg(u) && !excluidas.has(base(u)) && conCalidad.has(base(u)));
 
-// Fotos del venue para el post: carrusel = hasta 10; post = 1. Va rotando la
-// foto de portada para que el mismo venue no salga siempre con la misma.
+// Fotos del venue para el post: carrusel = de 4 a 9 (portada de dos fotos, hasta
+// 6 a sangre y el cierre: 8 slides); post = 1. Va rotando la foto de portada
+// para que el mismo venue no salga siempre con la misma.
 function fotosPara(venue, formato, giro) {
   const fotos = fotosAptas(venue);
   if (!fotos.length) return [];
   const rotadas = fotos.map((_, i) => fotos[(i + giro) % fotos.length]);
-  return (formato === 'carrusel' ? rotadas.slice(0, 10) : rotadas.slice(0, 1)).map(fotoLigera);
+  return (formato === 'carrusel' ? rotadas.slice(0, MAX_FOTOS) : rotadas.slice(0, 1)).map(fotoLigera);
 }
 
 let preciosQuitados = 0;
@@ -82,7 +91,7 @@ function validar(post, fecha_hora, indice, conFotos, buscarVenue) {
   if (conFotos) {
     // Solo hay fotos: nada de reels. TikTok va como carrusel de fotos.
     if (formato === 'reel' || red === 'tiktok') formato = 'carrusel';
-    if (formato === 'carrusel' && fotosAptas(venue).length < 2) formato = 'post';
+    if (formato === 'carrusel' && fotosAptas(venue).length < MIN_FOTOS) formato = 'post';
   } else if (red === 'tiktok') {
     formato = 'reel'; // sin fotos, TikTok queda como idea de video
   }
@@ -132,6 +141,12 @@ const ejemplosTexto = ['instagram', 'tiktok']
 
 excluidas = new Set((await supabase('fotos_excluidas?select=url').catch(() => [])).map((x) => x.url));
 const listaVenues = await venues();
+const candidatas = listaVenues.flatMap((v) => (v.fotos ?? []).filter((u) => esJpg(u) && !excluidas.has(base(u))));
+conCalidad = await fotosConCalidad(candidatas);
+const calidad = { medidas: new Set(candidatas.map(base)).size, aptas: conCalidad.size };
+if (candidatas.length && !conCalidad.size) {
+  salir({ ok: false, motivo: 'Ninguna foto pasó el control de calidad: revisa que Chromium esté instalado (sudo bash setup/desplegar.sh).' }, 1);
+}
 const conFotos = listaVenues.some((v) => fotosAptas(v).length);
 const indiceVenues = new Map();
 for (const v of listaVenues) {
@@ -182,8 +197,10 @@ Estilo (lo más importante):
 - Reparte las redes en la semana: instagram, facebook y tiktok.
 ${conFotos
   ? `- Cada post es de UN venue de la lista: en "venue" pon su "nombre" exacto.
-- Solo hay fotos (no hay video): formato "carrusel" (venues con 2 fotos o más) o "post".
-- idea_visual: qué foto del venue conviene de portada y qué texto encima, si lleva.`
+- Solo hay fotos (no hay video): formato "carrusel" (venues con ${MIN_FOTOS} fotos o más) o "post".
+- Los carruseles ya llevan diseño: portada "Wedding Venue" con la ciudad y cierre con el nombre
+  del venue y "Más información en reserve.mx". El copy no tiene que repetir eso.
+- idea_visual: qué foto del venue conviene de portada.`
   : `- tiktok siempre es "reel". formato: "carrusel", "reel" o "post".
 - idea_visual: qué imágenes o tomas necesita el diseño, en una o dos frases.`}
 - copy: texto final listo para publicar, con hashtags al final.
@@ -199,7 +216,7 @@ if (!Array.isArray(respuesta) || respuesta.length < franjas.length) {
 const posts = franjas.map((f, i) => validar(respuesta[i], f, i, conFotos, buscarVenue));
 const sinFotos = posts.filter((p) => !p.media_urls.length).length;
 
-if (PRUEBA) salir({ ok: true, prueba: true, semana: lunes, framer, estilo: resumenEstilo(estilo), sin_fotos: sinFotos, precios_quitados: preciosQuitados, posts });
+if (PRUEBA) salir({ ok: true, prueba: true, semana: lunes, framer, calidad, estilo: resumenEstilo(estilo), sin_fotos: sinFotos, precios_quitados: preciosQuitados, posts });
 const creados = await supabase('reserve_posts', { method: 'POST', body: posts, prefer: 'return=representation' });
 
 // Te manda cada borrador a Telegram con sus botones (aprobar, descartar, cambiar).
@@ -212,4 +229,4 @@ if (process.env.TELEGRAM_BOT_TOKEN && process.env.TELEGRAM_CHAT_ID) {
     telegram = { error: e.message }; // los borradores ya están guardados; /pendientes los reenvía
   }
 }
-salir({ ok: true, semana: lunes, creados: creados.length, sin_fotos: sinFotos, precios_quitados: preciosQuitados, framer, estilo: resumenEstilo(estilo), telegram });
+salir({ ok: true, semana: lunes, creados: creados.length, sin_fotos: sinFotos, precios_quitados: preciosQuitados, framer, calidad, estilo: resumenEstilo(estilo), telegram });
