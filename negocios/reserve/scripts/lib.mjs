@@ -93,12 +93,14 @@ export async function publer(ruta, { method = 'GET', body } = {}) {
 // Espera a que termine un trabajo de Publer (publicar, subir de URL).
 export async function publerTrabajo(jobId, { intentos = 60, cada = 5000 } = {}) {
   for (let i = 0; i < intentos; i++) {
-    const { data } = await publer(`job_status/${jobId}`);
+    // Publer documenta dos formas: { status, payload } y { data: { status, result: { payload } } }.
+    const r = await publer(`job_status/${jobId}`);
+    const data = r.data ?? r;
     const estado = String(data?.status ?? '').toLowerCase();
-    const fallas = data?.result?.payload?.failures;
+    const fallas = data?.result?.payload?.failures ?? data?.payload?.failures;
     if (fallas && Object.keys(fallas).length) throw new Error(`Publer: ${JSON.stringify(fallas).slice(0, 300)}`);
     if (['complete', 'completed', 'done', 'success'].includes(estado)) return data;
-    if (['failed', 'error'].includes(estado)) throw new Error(`Publer: ${JSON.stringify(data).slice(0, 300)}`);
+    if (['failed', 'error', 'interrupted'].includes(estado)) throw new Error(`Publer: ${JSON.stringify(data).slice(0, 300)}`);
     await dormir(cada);
   }
   throw new Error(`Publer: el trabajo ${jobId} no terminó a tiempo`);

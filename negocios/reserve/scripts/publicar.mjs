@@ -115,7 +115,7 @@ async function publicarTiktok(post) {
   const media = [];
   for (const url of urls) media.push({ id: await subirAPubler(url), type: video ? 'video' : 'photo' });
   const cuenta = env('PUBLER_TIKTOK_ID');
-  const { data } = await publer('posts/schedule/publish', {
+  const r = await publer('posts/schedule/publish', {
     method: 'POST',
     body: {
       bulk: {
@@ -134,8 +134,10 @@ async function publicarTiktok(post) {
       },
     },
   });
-  if (!data?.job_id) throw new Error('Publer no devolvió job_id');
-  await publerTrabajo(data.job_id);
+  // Publer lo devuelve suelto ({ job_id }) aunque su documentación diga { data: { job_id } }.
+  const jobId = r.job_id ?? r.data?.job_id;
+  if (!jobId) throw new Error(`Publer no devolvió job_id: ${JSON.stringify(r).slice(0, 200)}`);
+  await publerTrabajo(jobId);
   // El link tarda un poco en existir: buscamos el post más reciente publicado.
   for (let i = 0; i < 6; i++) {
     const r = await publer(`posts?state=published&account_ids[]=${encodeURIComponent(cuenta)}&page=0`).catch(() => ({}));
@@ -143,7 +145,7 @@ async function publicarTiktok(post) {
     if (link) return link;
     await dormir(10_000);
   }
-  return `publer:${data.job_id}`;
+  return `publer:${jobId}`;
 }
 
 const REDES = { instagram: publicarInstagram, facebook: publicarFacebook, tiktok: publicarTiktok };
