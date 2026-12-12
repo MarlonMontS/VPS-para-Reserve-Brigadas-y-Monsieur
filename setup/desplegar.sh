@@ -25,6 +25,12 @@ for n in "${NEGOCIOS[@]}"; do
   chmod 640 "$BASE/$n/.env"
 done
 
+# ffmpeg: los reels de Reserve (CODE ART) arman el video y el audio con él.
+if ! command -v ffmpeg >/dev/null; then
+  info "Instalando ffmpeg"
+  apt-get install -yq ffmpeg >/dev/null || aviso "No pude instalar ffmpeg: los reels de Reserve no van a poder renderizarse."
+fi
+
 if [[ -f "$BASE/reserve/package.json" ]]; then
   info "Instalando dependencias de Reserve (Framer)"
   sudo -u reserve -H bash -c "cd '$BASE/reserve' && npm ci --no-audit --no-fund --omit=dev"
