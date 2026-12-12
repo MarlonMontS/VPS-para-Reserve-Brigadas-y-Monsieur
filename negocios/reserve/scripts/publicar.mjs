@@ -1,6 +1,6 @@
 // RES · Publicar: toma los posts "aprobado" cuya hora ya llegó y los publica
 // en su red (Instagram, Facebook o TikTok). Los marca "publicado" con su link,
-// o "error" con el motivo. n8n lo corre a las 9am, 2pm y 8pm.
+// o "error" con el motivo. n8n lo corre a las 9am, 11am, 2pm, 5pm y 8pm (11 y 5 son los reels).
 // Los carruseles salen con el diseño de Reserve (portada "Wedding Venue" y
 // cierre con el nombre del venue): ver diseno.mjs.
 //
@@ -57,7 +57,12 @@ async function publicarInstagram(post) {
     }
     ({ id: contenedor } = await graph(`${ig}/media`, { media_type: 'CAROUSEL', children: hijos.join(','), caption: post.copy }, 'POST'));
   } else if (post.formato === 'reel' || esVideo(media[0])) {
-    ({ id: contenedor } = await graph(`${ig}/media`, { media_type: 'REELS', video_url: media[0], caption: post.copy }, 'POST'));
+    // La portada del reel es el flyer de CODE ART (si lo hay).
+    const portada = post.media_urls.find((u) => !esVideo(u));
+    ({ id: contenedor } = await graph(`${ig}/media`, {
+      media_type: 'REELS', video_url: media.find(esVideo) ?? media[0], caption: post.copy, share_to_feed: 'true',
+      ...(portada ? { cover_url: portada } : {}),
+    }, 'POST'));
   } else {
     ({ id: contenedor } = await graph(`${ig}/media`, { image_url: media[0], caption: post.copy }, 'POST'));
   }
