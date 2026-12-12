@@ -186,8 +186,53 @@ cd /opt/negocios/reserve && sudo -u reserve -H node scripts/publicar.mjs --prueb
 ```
 
 Cuando confíes, activa en n8n **RES · Fábrica semanal** (domingo 9pm) y
-**RES · Publicar** (9am, 2pm y 8pm). Si un post falla queda en `error` con el
+**RES · Publicar** (9am, 11am, 2pm, 5pm y 8pm). Si un post falla queda en `error` con el
 motivo y te llega un Telegram de **RES · Errores**.
+
+**E. Reels de la semana con CODE ART.** Cada sábado a las 11pm **RES · Reels
+de la semana** lanza `scripts/reels.mjs`: Claude Code (Sonnet) sigue el método
+de tu repo `code-art` y hace los 14 reels de la semana siguiente (lunes a
+domingo, 11am y 5pm), uno tras otro, ~35 min cada uno (~8 h). Cada reel queda
+en borrador en Instagram, Facebook y TikTok. El domingo en la mañana te llegan
+todos por Telegram con su video: descarta los que no te gusten (**❌** en cada
+uno) y al final aprueba el resto con **✅ Aprobar todos los reels de la semana**.
+Si se acaba el saldo a media noche, se detiene y te avisa; al volver a correrlo
+solo hace los que faltan.
+
+Una sola vez, en el servidor (como `marlon`):
+
+1. 🖐 Clona CODE ART con una llave de solo lectura (GitHub → code-art →
+   Settings → Deploy keys → Add, sin "write access"):
+
+   ```bash
+   sudo -u reserve -H ssh-keygen -t ed25519 -N "" -f /home/reserve/.ssh/codeart
+   sudo cat /home/reserve/.ssh/codeart.pub
+   ```
+
+   ```bash
+   sudo -u reserve -H bash -c 'mkdir -p /opt/negocios/reserve/reels && cd /opt/negocios/reserve/reels && GIT_SSH_COMMAND="ssh -i ~/.ssh/codeart -o IdentitiesOnly=yes" git clone git@github.com:MarlonMontS/code-art.git && cd code-art && npm ci'
+   ```
+
+2. La llave de ElevenLabs va en el `.env` como `ELEVENLABS_API_KEY` (sin
+   mostrarla en pantalla):
+
+   ```bash
+   read -rsp "Llave de ElevenLabs: " K && echo && echo "ELEVENLABS_API_KEY=$K" | sudo -u reserve tee -a /opt/negocios/reserve/.env >/dev/null && unset K
+   ```
+
+   Cada reel gasta ~700 créditos (~10 mil por semana): necesitas el plan Creator.
+3. Prueba uno a mano (tarda ~35 min; te llega por Telegram):
+
+   ```bash
+   cd /opt/negocios/reserve && sudo -u reserve -H REELS_HORAS=11:00 node scripts/reels.mjs 2026-12-15
+   ```
+
+Opcional en el `.env`: `REELS_MODELO` (por defecto `claude-sonnet-5-5`) y
+`REELS_HORAS` (por defecto `11:00,17:00`). Los videos se guardan en el bucket
+público `reels` de Supabase y se borran solos cuando sus 3 redes ya salieron o
+se descartaron. Bitácora: `logs/reels.log` y `logs/reel-<día>-<hora>.log`.
+Para cambiar el estilo de los reels (CTA, voz, colores) edita
+`preferencias.md` en el repo `code-art`.
 
 ## Paso 6: Brigadas
 

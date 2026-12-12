@@ -7,12 +7,12 @@
           "interval": [
             {
               "field": "cronExpression",
-              "expression": "0 9,14,20 * * *"
+              "expression": "0 9,11,14,17,20 * * *"
             }
           ]
         }
       },
-      "name": "9am, 2pm y 8pm",
+      "name": "9am, 11am, 2pm, 5pm y 8pm",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
       "id": "11d6b894-22ca-45fc-8783-c98d86790eba",
@@ -51,7 +51,7 @@
     },
     {
       "parameters": {
-        "content": "## RES · Publicar\nA las 9am, 2pm y 8pm publica los posts **aprobados** cuya hora ya llegó. Si alguno falla, se marca `error` y te llega el aviso de RES · Errores.\n\n**Al importar:** en cada nodo SSH elige la credencial **RES · SSH**; en cada nodo de Telegram elige **RES · Telegram** y cambia `TU_CHAT_ID`. En Settings del flujo elige **RES · Errores** como *Error workflow*. Ponle la etiqueta **Reserve**.",
+        "content": "## RES · Publicar\nA las 9am, 11am, 2pm, 5pm y 8pm publica los posts **aprobados** cuya hora ya llegó (11am y 5pm son para los reels). Si alguno falla, se marca `error` y te llega el aviso de RES · Errores.\n\n**Al importar:** en cada nodo SSH elige la credencial **RES · SSH**; en cada nodo de Telegram elige **RES · Telegram** y cambia `TU_CHAT_ID`. En Settings del flujo elige **RES · Errores** como *Error workflow*. Ponle la etiqueta **Reserve**.",
         "height": 260,
         "width": 520
       },
@@ -66,7 +66,7 @@
     }
   ],
   "connections": {
-    "9am, 2pm y 8pm": {
+    "9am, 11am, 2pm, 5pm y 8pm": {
       "main": [
         [
           {

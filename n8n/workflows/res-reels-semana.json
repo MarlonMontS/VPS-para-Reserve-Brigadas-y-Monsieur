@@ -1,0 +1,99 @@
+{
+  "name": "RES · Reels de la semana",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 23 * * 6"
+            }
+          ]
+        }
+      },
+      "name": "Sábado 11pm",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "id": "d74a873f-4e0a-4f21-bd82-8ab62a92a4ad",
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "privateKey",
+        "command": "cd /opt/negocios/reserve && mkdir -p logs && (nohup setsid node scripts/reels.mjs >> logs/reels.log 2>&1 < /dev/null &) && echo '{\"ok\":true,\"lanzado\":true}'",
+        "cwd": "/opt/negocios/reserve"
+      },
+      "name": "Lanzar en el servidor",
+      "type": "n8n-nodes-base.ssh",
+      "typeVersion": 1,
+      "id": "707ff250-aeab-4e8d-9135-e3070a578440",
+      "position": [
+        260,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Lee la última línea del script (JSON). Si falló, lanza error:\n// así se dispara el flujo de errores de este negocio y te llega el aviso.\nconst salida = [];\nfor (const item of $input.all()) {\n  const { code, stdout = '', stderr = '' } = item.json;\n  const ultima = String(stdout).trim().split('\\n').pop() || '';\n  let r;\n  try { r = JSON.parse(ultima); }\n  catch { throw new Error(`El script no devolvió JSON (código ${code}). ${String(stderr).slice(-600)}`); }\n  if (code !== 0 || r.ok === false) {\n    throw new Error(`${r.motivo || JSON.stringify(r.errores || r).slice(0, 900)} ${String(stderr).slice(-300)}`.trim());\n  }\n  salida.push({ json: r });\n}\nreturn salida;"
+      },
+      "name": "Revisar resultado",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "id": "ac1fe825-4269-4e68-88de-40f3dd038ec1",
+      "position": [
+        520,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## RES · Reels de la semana\nCada sábado a las 11pm lanza `scripts/reels.mjs` en el servidor: CODE ART hace con Claude Code los **14 reels de la semana siguiente** (lunes a domingo, 11am y 5pm), uno tras otro (~35 min cada uno, ~8 h en total). Cada reel queda como **borrador** en Instagram, Facebook y TikTok.\n\nEl domingo en la mañana te llegan todos por Telegram con su video; descartas los que no te gusten y apruebas el resto con un solo botón.\n\nSe lanza aparte (tarda más de lo que n8n espera): el propio script te avisa si algo falla. Bitácora: `logs/reels.log`.\n\n**Al importar:** en el nodo SSH elige la credencial **RES · SSH**. En Settings elige **RES · Errores** como *Error workflow*. Etiqueta **Reserve**.",
+        "height": 340,
+        "width": 560
+      },
+      "id": "ccc190b6-71ca-473f-97c1-bc548dbdd228",
+      "name": "Nota",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -20
+      ]
+    }
+  ],
+  "connections": {
+    "Sábado 11pm": {
+      "main": [
+        [
+          {
+            "node": "Lanzar en el servidor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lanzar en el servidor": {
+      "main": [
+        [
+          {
+            "node": "Revisar resultado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Mexico_City",
+    "saveManualExecutions": true
+  }
+}

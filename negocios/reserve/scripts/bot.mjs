@@ -6,13 +6,14 @@
 //   Contestar a una foto de "Ver fotos": "quitar" la saca (y de semanas futuras);
 //   otra instrucción ("cámbiala por una del salón vacío", "ponla de portada") la
 //   interpreta Claude viendo las fotos del venue.
+//   Reels: un mensaje por reel con el video; ✅/❌ actúan en las 3 redes.
 //   Comandos: /pendientes (reenvía los borradores) · /ayuda
 //
 // Ver qué está haciendo:  sudo journalctl -u reserve-bot -f
 import { readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { RAIZ, cargarEnv, env, supabase, telegram, telegramArchivos, claudeAsync, extraerJson, sinPrecios, CAMPO_PRECIO, fotoLigera, dormir } from './lib.mjs';
-import { mandarPost, mandarParaRevision, botones, botonesHecho, fechaBonita } from './revision.mjs';
+import { mandarPost, mandarParaRevision, botones, botonesHecho, fechaBonita, mandarReel, mandarVideo, botonesReel, botonesReelHecho, esVideoUrl, botonesSemanaReels, botonesSemanaReelsHecho } from './revision.mjs';
 import { llevaDiseno, renderizar, fotosConCalidad, MIN_FOTOS } from './diseno.mjs';
 
 cargarEnv();
@@ -46,6 +47,79 @@ async function moverEstado(id, desde, hacia) {
 }
 
 const yaSalio = (p) => ['publicando', 'publicado'].includes(p?.estado);
+const VUELTAS = '9am, 11am, 2pm, 5pm u 8pm';
+
+// Las 3 filas de un reel (una por red): comparten el video.
+async function filasReel(post) {
+  const video = post.media_urls?.find(esVideoUrl);
+  if (post.formato !== 'reel' || !video) return [post];
+  return supabase(`reserve_posts?formato=eq.reel&media_urls=cs.${encodeURIComponent(`{"${video}"}`)}&select=*&order=red.asc`);
+}
+
+async function moverGrupo(filas, desde, hacia) {
+  const ids = filas.filter((f) => desde.includes(f.estado)).map((f) => f.id);
+  if (!ids.length) return [];
+  return supabase(`reserve_posts?id=in.(${ids.join(',')})&estado=in.(${desde.join(',')})`, {
+    method: 'PATCH', body: { estado: hacia }, prefer: 'return=representation',
+  });
+}
+
+// "Aprobar todos los reels de la semana" (S) y su deshacer (s). Solo toca los
+// reels de esa semana que siguen en borrador: los que descartaste se quedan así.
+async function alBotonSemana(accion, lunes, responder, ponerBotones) {
+  const desde = `${lunes}T00:00:00-06:00`;
+  const hasta = new Date(Date.parse(desde) + 7 * 864e5).toISOString();
+  const rango = `formato=eq.reel&fecha_hora=gte.${encodeURIComponent(desde)}&fecha_hora=lt.${encodeURIComponent(hasta)}`;
+  if (accion === 'S') {
+    const filas = await supabase(`reserve_posts?${rango}&estado=eq.borrador`, { method: 'PATCH', body: { estado: 'aprobado' }, prefer: 'return=representation' });
+    if (!filas.length) return responder('No quedaba ningún reel de esa semana en borrador.', true);
+    const reels = new Set(filas.map((f) => f.media_urls?.[0])).size;
+    await ponerBotones(botonesSemanaReelsHecho(lunes, reels));
+    return responder(`✅ ${reels} reels aprobados (${filas.length} publicaciones). Salen solos a su hora.`, true);
+  }
+  // Deshacer: solo los que aún no salen.
+  const filas = await supabase(`reserve_posts?${rango}&estado=eq.aprobado`, { method: 'PATCH', body: { estado: 'borrador' }, prefer: 'return=representation' });
+  await ponerBotones(botonesSemanaReels(lunes));
+  return responder(filas.length ? `↩️ ${filas.length} publicaciones regresaron a borrador.` : 'No había nada que deshacer.', !filas.length);
+}
+
+// Botones de un reel (en mayúscula): actúan sobre las 3 redes a la vez.
+async function alBotonReel(accion, post, msg, responder, ponerBotones) {
+  const filas = await filasReel(post);
+  const salieron = filas.filter(yaSalio).map((f) => f.red);
+  const nota = salieron.length ? ` (${salieron.join(', ')} ya se publicó)` : '';
+  if (accion === 'A') {
+    const hechas = await moverGrupo(filas, ['borrador', 'error'], 'aprobado');
+    if (!hechas.length) return responder(`No había nada que aprobar${nota}.`, true);
+    await ponerBotones(botonesReelHecho(post.id, '✅ Aprobado'));
+    const tarde = new Date(post.fecha_hora) < new Date();
+    return responder(tarde
+      ? `✅ Aprobado en ${hechas.length} redes. Su hora ya pasó: sale en la siguiente vuelta (${VUELTAS}).`
+      : `✅ Aprobado en ${hechas.length} redes para ${fechaBonita(post.fecha_hora)}${nota}`, tarde || Boolean(nota));
+  }
+  if (accion === 'D') {
+    const hechas = await moverGrupo(filas, ['borrador', 'aprobado', 'error'], 'descartado');
+    if (!hechas.length) return responder(`No había nada que descartar${nota}.`, true);
+    await ponerBotones(botonesReelHecho(post.id, '❌ Descartado'));
+    return responder(`❌ Descartado${nota}`, Boolean(nota));
+  }
+  if (accion === 'U') {
+    const hechas = await moverGrupo(filas, ['aprobado', 'descartado'], 'borrador');
+    if (!hechas.length) return responder(salieron.length ? 'Ya se publicó, no se puede deshacer.' : 'No había nada que deshacer.', true);
+    await ponerBotones(botonesReel(post.id));
+    return responder(`↩️ Regresó a borrador${nota}`);
+  }
+  if (accion === 'V') {
+    const video = post.media_urls?.find(esVideoUrl);
+    if (!video) return responder('Este reel no tiene video.', true);
+    await responder('Mandando el video…');
+    try {
+      await mandarVideo(video, { reply_to: msg.message_id });
+    } catch (e) {
+      return decir(`No pude mandar el video (${e.message.slice(0, 200)}). Está aquí: ${video}`);
+    }
+  }
+}
 
 // ------------------------------------------------------------------ botones
 async function alBoton(q) {
@@ -55,16 +129,18 @@ async function alBoton(q) {
   const ponerBotones = (reply_markup) =>
     telegram('editMessageReplyMarkup', { chat_id: CHAT, message_id: msg.message_id, reply_markup }).catch(() => {});
 
+  if ((accion === 'S' || accion === 's') && /^\d{4}-\d{2}-\d{2}$/.test(id ?? '')) return alBotonSemana(accion, id, responder, ponerBotones);
   if (accion === 'x' || !/^[0-9a-f-]{36}$/i.test(id ?? '')) return responder('Este mensaje ya no tiene acciones.');
   const post = await leerPost(id);
   if (!post) return responder('Ese post ya no existe.', true);
+  if (['A', 'D', 'U', 'V'].includes(accion)) return alBotonReel(accion, post, msg, responder, ponerBotones);
 
   if (accion === 'a') {
     const p = await moverEstado(id, ['borrador', 'error'], 'aprobado');
     if (!p) return responder(yaSalio(post) ? 'Ese post ya se publicó.' : `Está como "${post.estado}".`, true);
     await ponerBotones(botonesHecho(id, '✅ Aprobado'));
     const tarde = new Date(post.fecha_hora) < new Date();
-    return responder(tarde ? '✅ Aprobado. Su hora ya pasó: sale en la siguiente vuelta (9am, 2pm u 8pm).' : `✅ Aprobado para ${fechaBonita(post.fecha_hora)}`, tarde);
+    return responder(tarde ? `✅ Aprobado. Su hora ya pasó: sale en la siguiente vuelta (${VUELTAS}).` : `✅ Aprobado para ${fechaBonita(post.fecha_hora)}`, tarde);
   }
   if (accion === 'd') {
     const p = await moverEstado(id, ['borrador', 'aprobado', 'error'], 'descartado');
@@ -335,12 +411,24 @@ async function alMensaje(m) {
     return decir('No reconozco esa foto (es de antes o ya la quité). Toca 🖼 Ver fotos en el post y contéstale a la foto con "quitar".');
   }
   if (/^\/(start|ayuda|help)\b/.test(texto)) {
-    return decir('Soy el bot de Reserve.\n\nCada domingo te mando los posts de la semana con botones:\n✅ Aprobar: se publica solo a su hora.\n❌ Descartar: no se publica.\n✏️ Pedir cambio: me escribes qué cambiar y Claude lo reescribe.\n🖼 Ver fotos: todas las fotos del post. Contéstale a una foto para quitarla, cambiarla por otra o ponerla de portada.\n\n/pendientes: te reenvío los borradores que faltan.');
+    return decir('Soy el bot de Reserve.\n\nCada domingo te mando los posts de la semana con botones:\n✅ Aprobar: se publica solo a su hora.\n❌ Descartar: no se publica.\n✏️ Pedir cambio: me escribes qué cambiar y Claude lo reescribe.\n🖼 Ver fotos: todas las fotos del post. Contéstale a una foto para quitarla, cambiarla por otra o ponerla de portada.\n\nCada domingo en la mañana te llegan los reels de la semana (11am y 5pm cada día), cada uno con su video. Descarta los que no te gusten y al final aprueba todos con un botón (sale en Instagram, Facebook y TikTok).\n\n/pendientes: te reenvío los borradores que faltan.');
   }
   if (/^\/pendientes\b/.test(texto)) {
     const posts = await supabase(`reserve_posts?estado=eq.borrador&fecha_hora=gte.${encodeURIComponent(new Date().toISOString())}&order=fecha_hora.asc&select=*`);
     if (!posts.length) return decir('No hay borradores pendientes. 🎉');
-    return mandarParaRevision(posts, { titulo: `📝 ${posts.length} borradores pendientes:` });
+    // Los reels van juntos (sus 3 redes en un solo mensaje, con el video).
+    const reels = new Map();
+    const sueltos = [];
+    for (const p of posts) {
+      const video = p.formato === 'reel' && p.media_urls?.find(esVideoUrl);
+      if (video) reels.set(video, [...(reels.get(video) ?? []), p]);
+      else sueltos.push(p);
+    }
+    const total = sueltos.length + reels.size;
+    await decir(`📝 ${total} ${total === 1 ? 'borrador pendiente' : 'borradores pendientes'}${reels.size ? ` (${reels.size} ${reels.size === 1 ? 'reel' : 'reels'})` : ''}:`);
+    await mandarParaRevision(sueltos);
+    for (const filas of reels.values()) { await mandarReel(filas); await dormir(1200); }
+    return;
   }
   if (estado.cambio && texto) return aplicarCambio(texto);
   return decir('Usa los botones de cada post, o /pendientes para ver los borradores. /ayuda para más.');
