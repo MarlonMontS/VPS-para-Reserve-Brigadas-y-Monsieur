@@ -13,7 +13,7 @@
 import { readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { RAIZ, cargarEnv, env, supabase, telegram, telegramArchivos, claudeAsync, extraerJson, sinPrecios, CAMPO_PRECIO, fotoLigera, dormir } from './lib.mjs';
-import { mandarPost, mandarParaRevision, botones, botonesHecho, fechaBonita, mandarReel, mandarVideo, botonesReel, botonesReelHecho, esVideoUrl } from './revision.mjs';
+import { mandarPost, mandarParaRevision, botones, botonesHecho, fechaBonita, mandarReel, mandarVideo, botonesReel, botonesReelHecho, esVideoUrl, botonesSemanaReels, botonesSemanaReelsHecho } from './revision.mjs';
 import { llevaDiseno, renderizar, fotosConCalidad, MIN_FOTOS } from './diseno.mjs';
 
 cargarEnv();
@@ -64,6 +64,25 @@ async function moverGrupo(filas, desde, hacia) {
   });
 }
 
+// "Aprobar todos los reels de la semana" (S) y su deshacer (s). Solo toca los
+// reels de esa semana que siguen en borrador: los que descartaste se quedan así.
+async function alBotonSemana(accion, lunes, responder, ponerBotones) {
+  const desde = `${lunes}T00:00:00-06:00`;
+  const hasta = new Date(Date.parse(desde) + 7 * 864e5).toISOString();
+  const rango = `formato=eq.reel&fecha_hora=gte.${encodeURIComponent(desde)}&fecha_hora=lt.${encodeURIComponent(hasta)}`;
+  if (accion === 'S') {
+    const filas = await supabase(`reserve_posts?${rango}&estado=eq.borrador`, { method: 'PATCH', body: { estado: 'aprobado' }, prefer: 'return=representation' });
+    if (!filas.length) return responder('No quedaba ningún reel de esa semana en borrador.', true);
+    const reels = new Set(filas.map((f) => f.media_urls?.[0])).size;
+    await ponerBotones(botonesSemanaReelsHecho(lunes, reels));
+    return responder(`✅ ${reels} reels aprobados (${filas.length} publicaciones). Salen solos a su hora.`, true);
+  }
+  // Deshacer: solo los que aún no salen.
+  const filas = await supabase(`reserve_posts?${rango}&estado=eq.aprobado`, { method: 'PATCH', body: { estado: 'borrador' }, prefer: 'return=representation' });
+  await ponerBotones(botonesSemanaReels(lunes));
+  return responder(filas.length ? `↩️ ${filas.length} publicaciones regresaron a borrador.` : 'No había nada que deshacer.', !filas.length);
+}
+
 // Botones de un reel (en mayúscula): actúan sobre las 3 redes a la vez.
 async function alBotonReel(accion, post, msg, responder, ponerBotones) {
   const filas = await filasReel(post);
@@ -110,6 +129,7 @@ async function alBoton(q) {
   const ponerBotones = (reply_markup) =>
     telegram('editMessageReplyMarkup', { chat_id: CHAT, message_id: msg.message_id, reply_markup }).catch(() => {});
 
+  if ((accion === 'S' || accion === 's') && /^\d{4}-\d{2}-\d{2}$/.test(id ?? '')) return alBotonSemana(accion, id, responder, ponerBotones);
   if (accion === 'x' || !/^[0-9a-f-]{36}$/i.test(id ?? '')) return responder('Este mensaje ya no tiene acciones.');
   const post = await leerPost(id);
   if (!post) return responder('Ese post ya no existe.', true);
@@ -391,7 +411,7 @@ async function alMensaje(m) {
     return decir('No reconozco esa foto (es de antes o ya la quité). Toca 🖼 Ver fotos en el post y contéstale a la foto con "quitar".');
   }
   if (/^\/(start|ayuda|help)\b/.test(texto)) {
-    return decir('Soy el bot de Reserve.\n\nCada domingo te mando los posts de la semana con botones:\n✅ Aprobar: se publica solo a su hora.\n❌ Descartar: no se publica.\n✏️ Pedir cambio: me escribes qué cambiar y Claude lo reescribe.\n🖼 Ver fotos: todas las fotos del post. Contéstale a una foto para quitarla, cambiarla por otra o ponerla de portada.\n\nCada madrugada te llegan los reels del día siguiente (11am y 5pm): el video y un botón para aprobarlo en Instagram, Facebook y TikTok de una vez.\n\n/pendientes: te reenvío los borradores que faltan.');
+    return decir('Soy el bot de Reserve.\n\nCada domingo te mando los posts de la semana con botones:\n✅ Aprobar: se publica solo a su hora.\n❌ Descartar: no se publica.\n✏️ Pedir cambio: me escribes qué cambiar y Claude lo reescribe.\n🖼 Ver fotos: todas las fotos del post. Contéstale a una foto para quitarla, cambiarla por otra o ponerla de portada.\n\nCada domingo en la mañana te llegan los reels de la semana (11am y 5pm cada día), cada uno con su video. Descarta los que no te gusten y al final aprueba todos con un botón (sale en Instagram, Facebook y TikTok).\n\n/pendientes: te reenvío los borradores que faltan.');
   }
   if (/^\/pendientes\b/.test(texto)) {
     const posts = await supabase(`reserve_posts?estado=eq.borrador&fecha_hora=gte.${encodeURIComponent(new Date().toISOString())}&order=fecha_hora.asc&select=*`);

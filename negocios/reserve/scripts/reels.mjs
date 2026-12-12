@@ -1,20 +1,24 @@
-// RES · Reels diarios: cada madrugada CODE ART (reels/code-art, el repo de
-// Marlon) hace los reels de MAÑANA con Claude Code, sin preguntas. Cada reel
-// queda en reserve_posts como borrador en las tres redes (una fila por red, con
-// el mismo video) y te llega por Telegram para aprobarlo de una vez.
+// RES · Reels de la semana: cada sábado en la noche CODE ART (reels/code-art,
+// el repo de Marlon) hace con Claude Code, sin preguntas y uno tras otro, los
+// reels de la semana siguiente (lunes a domingo, REELS_HORAS cada día). Cada
+// reel queda en reserve_posts como borrador en las tres redes (una fila por
+// red, con el mismo video). Al terminar te llegan todos juntos por Telegram,
+// cada uno con su video, y al final un botón para aprobar la semana completa.
 //
-//   node scripts/reels.mjs              # los reels de mañana (REELS_HORAS)
-//   node scripts/reels.mjs 2026-12-15   # los de ese día
-//   node scripts/reels.mjs --limpiar    # solo borra videos que ya no hacen falta
+//   node scripts/reels.mjs                      # la semana que empieza el próximo lunes
+//   node scripts/reels.mjs --semana 2026-12-14  # la semana que empieza ese lunes
+//   node scripts/reels.mjs 2026-12-15           # solo ese día
+//   node scripts/reels.mjs --limpiar            # solo borra videos que ya no hacen falta
 //
-// n8n lo lanza aparte (tarda ~35 min por reel) y el propio script te avisa por
-// Telegram de lo que salió y de lo que falló.
+// Se puede volver a correr: salta los reels que ya existen. n8n lo lanza
+// aparte (tarda ~35 min por reel, ~8 h la semana) y el propio script te avisa
+// por Telegram de lo que salió y de lo que falló.
 import { existsSync, readFileSync, writeFileSync, rmSync, statSync, readdirSync, openSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { RAIZ, cargarEnv, env, supabase, telegram, salir } from './lib.mjs';
-import { mandarReel } from './revision.mjs';
+import { mandarReel, botonesSemanaReels } from './revision.mjs';
 
 cargarEnv();
 const CODE_ART = process.env.CODE_ART_DIR || join(RAIZ, 'reels', 'code-art');
@@ -24,16 +28,28 @@ const REDES = ['instagram', 'facebook', 'tiktok'];
 const OFFSET = '-06:00'; // Ciudad de México
 const BUCKET = 'reels';
 const MAX_MIN = Number(process.env.REELS_MAX_MIN || 100); // por reel
-const MAX_MB = 45; // Supabase (plan gratis) no acepta archivos de más de 50 MB
+// Una semana son ~14 videos en el bucket a la vez: se comprimen los de más de 30 MB
+// (y Supabase no acepta archivos de más de 50 MB).
+const MAX_MB = Number(process.env.REELS_MAX_MB || 30);
 const args = process.argv.slice(2);
 const CANDADO = join(RAIZ, 'logs', 'reels.candado');
 
 const avisar = (texto) => telegram('sendMessage', { chat_id: env('TELEGRAM_CHAT_ID'), text: texto }).catch(() => {});
 
-function manana() {
+// Igual que la fábrica semanal: el próximo lunes (si hoy es lunes, el de la otra semana).
+function lunesSiguiente() {
   const hoy = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Mexico_City' }));
-  const d = new Date(Date.UTC(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() + 1));
+  const d = new Date(Date.UTC(hoy.getFullYear(), hoy.getMonth(), hoy.getDate()));
+  d.setUTCDate(d.getUTCDate() + (((8 - d.getUTCDay()) % 7) || 7));
   return d.toISOString().slice(0, 10);
+}
+const masDias = (dia, n) => new Date(Date.parse(`${dia}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
+
+// Si el proceso del candado ya no existe (se cayó o reinició el servidor), no estorba.
+function hayOtraCorrida() {
+  if (!existsSync(CANDADO)) return false;
+  const pid = Number(readFileSync(CANDADO, 'utf8'));
+  try { process.kill(pid, 0); return pid !== process.pid; } catch { return false; }
 }
 
 // ------------------------------------------------------- Supabase Storage
@@ -178,20 +194,22 @@ No uses git ni publiques nada. Al final responde solo con la ruta de la carpeta 
     estado: 'borrador',
   }));
   const creados = await supabase('reserve_posts', { method: 'POST', body: filas, prefer: 'return=representation' });
-  await mandarReel(creados);
-  return { tema: filas[0].hook, carpeta: nombre, minutos, costo_usd: Number((r.total_cost_usd ?? 0).toFixed(2)) };
+  return { filas: creados, tema: filas[0].hook, carpeta: nombre, minutos, costo_usd: Number((r.total_cost_usd ?? 0).toFixed(2)) };
 }
 
 // ------------------------------------------------------------------ flujo
 if (args.includes('--limpiar')) salir({ ok: true, ...(await limpiar()) });
 
-if (existsSync(CANDADO) && Date.now() - statSync(CANDADO).mtimeMs < 6 * 3600e3) {
-  salir({ ok: false, motivo: 'Ya hay una corrida de reels en curso.' }, 1);
-}
+if (hayOtraCorrida()) salir({ ok: false, motivo: 'Ya hay una corrida de reels en curso.' }, 1);
 mkdirSync(join(RAIZ, 'logs'), { recursive: true });
 writeFileSync(CANDADO, String(process.pid));
 // salir() corta el proceso al momento: el candado se quita antes.
 const terminar = (r, codigo = 0) => { rmSync(CANDADO, { force: true }); salir(r, codigo); };
+const soloDia = args.find((a) => /^\d{4}-\d{2}-\d{2}$/.test(a) && args[args.indexOf(a) - 1] !== '--semana');
+const lunes = args.includes('--semana') && /^\d{4}-\d{2}-\d{2}$/.test(args[args.indexOf('--semana') + 1] ?? '')
+  ? args[args.indexOf('--semana') + 1] : lunesSiguiente();
+const dias = soloDia ? [soloDia] : Array.from({ length: 7 }, (_, i) => masDias(lunes, i));
+const periodo = soloDia ? `del ${soloDia}` : `de la semana del ${lunes}`;
 const hechos = [];
 const errores = [];
 try {
@@ -199,20 +217,47 @@ try {
   if (!process.env.ELEVENLABS_API_KEY) throw new Error('Falta ELEVENLABS_API_KEY en el .env');
   await asegurarBucket();
   const limpieza = await limpiar().catch((e) => ({ error: e.message }));
-  const dia = args.find((a) => /^\d{4}-\d{2}-\d{2}$/.test(a)) ?? manana();
-  const ya = await supabase(`reserve_posts?formato=eq.reel&red=eq.instagram&select=fecha_hora&fecha_hora=gte.${dia}T00:00:00${encodeURIComponent(OFFSET)}&fecha_hora=lte.${dia}T23:59:59${encodeURIComponent(OFFSET)}`);
+  const ya = await supabase(`reserve_posts?formato=eq.reel&red=eq.instagram&select=fecha_hora&fecha_hora=gte.${dias[0]}T00:00:00${encodeURIComponent(OFFSET)}&fecha_hora=lte.${dias.at(-1)}T23:59:59${encodeURIComponent(OFFSET)}`);
   const ocupadas = new Set(ya.map((p) => new Date(p.fecha_hora).getTime()));
-  for (const hora of HORAS) {
-    if (ocupadas.has(new Date(`${dia}T${hora}:00${OFFSET}`).getTime())) continue; // ya hecho (se puede volver a correr)
-    try {
-      hechos.push({ hora, ...(await hacerReel(dia, hora, await temasUsados())) });
-    } catch (e) {
-      errores.push({ hora, error: e.message });
-      await avisar(`⚠️ Reserve: no salió el reel de las ${hora} del ${dia}.\n${e.message.slice(0, 600)}`);
+  const listos = [];
+  for (const dia of dias) {
+    for (const hora of HORAS) {
+      if (ocupadas.has(new Date(`${dia}T${hora}:00${OFFSET}`).getTime())) continue; // ya hecho
+      try {
+        const { filas, ...r } = await hacerReel(dia, hora, await temasUsados());
+        listos.push(filas);
+        hechos.push({ dia, hora, ...r });
+      } catch (e) {
+        errores.push({ dia, hora, error: e.message });
+        // Si se acabó el saldo o el límite de gasto, los demás también fallarían.
+        if (/credit balance|usage limits|quota|insufficient/i.test(e.message)) {
+          errores.push({ error: 'Me detuve: se acabó el saldo o el límite de gasto.' });
+          break;
+        }
+      }
+    }
+    if (errores.at(-1)?.error?.startsWith('Me detuve')) break;
+  }
+
+  // Todo junto al final (nada de mensajes en la madrugada).
+  if (listos.length) {
+    await avisar(`🎬 Reserve: ${listos.length} ${listos.length === 1 ? 'reel listo' : 'reels listos'} ${periodo}. Velos y descarta los que no te gusten; al final viene el botón para aprobar todos.`);
+    for (const filas of listos) await mandarReel(filas).catch((e) => errores.push({ telegram: e.message }));
+    if (!soloDia) {
+      await telegram('sendMessage', {
+        chat_id: env('TELEGRAM_CHAT_ID'),
+        text: `Reels de la semana del ${lunes}: ¿apruebo todos los que siguen en borrador (Instagram, Facebook y TikTok)?`,
+        reply_markup: botonesSemanaReels(lunes),
+      }).catch((e) => errores.push({ telegram: e.message }));
     }
   }
-  terminar({ ok: errores.length === 0, dia, hechos, errores, limpieza }, errores.length && !hechos.length ? 1 : 0);
+  const fallas = errores.filter((e) => e.dia);
+  const detenido = errores.some((e) => e.error?.startsWith('Me detuve'));
+  if (fallas.length) {
+    await avisar(`⚠️ Reserve: ${fallas.length === 1 ? 'un reel' : `${fallas.length} reels`} ${periodo} no ${fallas.length === 1 ? 'salió' : 'salieron'}:\n${fallas.map((e) => `• ${e.dia} ${e.hora}: ${e.error.slice(0, 200)}`).join('\n')}${detenido ? '\n\nMe detuve ahí: se acabó el saldo o el límite de gasto. Los que siguen tampoco se hicieron.' : ''}\n\nPara hacer solo los que faltan: node scripts/reels.mjs${soloDia ? ` ${soloDia}` : ` --semana ${lunes}`}`);
+  }
+  terminar({ ok: errores.length === 0, periodo, hechos, errores, limpieza }, errores.length && !hechos.length ? 1 : 0);
 } catch (e) {
-  await avisar(`⚠️ Reserve: los reels de mañana no se pudieron hacer.\n${e.message.slice(0, 600)}`);
+  await avisar(`⚠️ Reserve: los reels ${periodo} no se pudieron hacer.\n${e.message.slice(0, 600)}`);
   terminar({ ok: false, motivo: e.message, hechos, errores }, 1);
 }

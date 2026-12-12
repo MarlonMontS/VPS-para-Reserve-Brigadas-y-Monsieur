@@ -121,3 +121,11 @@ export async function mandarReel(filas) {
     ...(videoMsg ? { reply_parameters: { message_id: videoMsg.message_id } } : {}),
   });
 }
+
+// Botón al final de los reels de la semana: aprueba (o regresa) todos a la vez.
+export const botonesSemanaReels = (lunes) => ({
+  inline_keyboard: [[{ text: '✅ Aprobar todos los reels de la semana', callback_data: `S:${lunes}` }]],
+});
+export const botonesSemanaReelsHecho = (lunes, n) => ({
+  inline_keyboard: [[{ text: `✅ ${n} reels aprobados · ↩️ Deshacer`, callback_data: `s:${lunes}` }]],
+});

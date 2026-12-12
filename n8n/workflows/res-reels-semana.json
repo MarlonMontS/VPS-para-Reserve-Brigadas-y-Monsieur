@@ -1,5 +1,5 @@
 {
-  "name": "RES · Reels diarios",
+  "name": "RES · Reels de la semana",
   "nodes": [
     {
       "parameters": {
@@ -7,12 +7,12 @@
           "interval": [
             {
               "field": "cronExpression",
-              "expression": "0 23 * * *"
+              "expression": "0 23 * * 6"
             }
           ]
         }
       },
-      "name": "Diario 11pm",
+      "name": "Sábado 11pm",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
       "id": "d74a873f-4e0a-4f21-bd82-8ab62a92a4ad",
@@ -51,8 +51,8 @@
     },
     {
       "parameters": {
-        "content": "## RES · Reels diarios\nCada noche a las 11pm lanza `scripts/reels.mjs` en el servidor: CODE ART hace con Claude Code los 2 reels de **mañana** (11am y 5pm), uno tras otro (~35 min cada uno). Cada reel queda como **borrador** en Instagram, Facebook y TikTok y te llega por Telegram con el video para aprobarlo de una vez.\n\nSe lanza aparte (tarda más de lo que n8n espera): el propio script te avisa por Telegram si algo falla. Bitácora: `logs/reels.log`.\n\n**Al importar:** en el nodo SSH elige la credencial **RES · SSH**. En Settings elige **RES · Errores** como *Error workflow*. Etiqueta **Reserve**.",
-        "height": 300,
+        "content": "## RES · Reels de la semana\nCada sábado a las 11pm lanza `scripts/reels.mjs` en el servidor: CODE ART hace con Claude Code los **14 reels de la semana siguiente** (lunes a domingo, 11am y 5pm), uno tras otro (~35 min cada uno, ~8 h en total). Cada reel queda como **borrador** en Instagram, Facebook y TikTok.\n\nEl domingo en la mañana te llegan todos por Telegram con su video; descartas los que no te gusten y apruebas el resto con un solo botón.\n\nSe lanza aparte (tarda más de lo que n8n espera): el propio script te avisa si algo falla. Bitácora: `logs/reels.log`.\n\n**Al importar:** en el nodo SSH elige la credencial **RES · SSH**. En Settings elige **RES · Errores** como *Error workflow*. Etiqueta **Reserve**.",
+        "height": 340,
         "width": 560
       },
       "id": "ccc190b6-71ca-473f-97c1-bc548dbdd228",
@@ -66,7 +66,7 @@
     }
   ],
   "connections": {
-    "Diario 11pm": {
+    "Sábado 11pm": {
       "main": [
         [
           {

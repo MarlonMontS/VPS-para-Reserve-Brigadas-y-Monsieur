@@ -43,11 +43,11 @@ reales. Estas reglas aplican cuando no hay ejemplos:
   `reserve-bot`). Manda cada borrador con botones: aprobar, descartar, pedir
   cambio (te piden reescribir un copy), ver fotos y ver diseño. Las fotos que Marlon quita
   quedan en la tabla `fotos_excluidas` y la fábrica ya no las usa.
-- `scripts/reels.mjs`: cada noche hace los 2 reels de mañana (11am y 5pm) con
-  CODE ART (`reels/code-art`, el repo de Marlon, con su METODO.md y
+- `scripts/reels.mjs`: cada sábado en la noche hace los 14 reels de la semana
+  siguiente (11am y 5pm cada día) con CODE ART (`reels/code-art`, el repo de Marlon, con su METODO.md y
   preferencias.md). Cada reel son 3 filas `formato='reel'` (instagram, facebook,
   tiktok) con el mismo video en el bucket `reels`; en Telegram se aprueban las 3
-  de una vez.
+  de una vez, o toda la semana con un botón.
 - `scripts/avisar.mjs`: avisos de n8n a Telegram.
 - Datos en Supabase, tabla `reserve_posts`. Llaves en `.env` (nunca lo leas ni
   lo copies a otro lado).
