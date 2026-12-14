@@ -14,7 +14,7 @@ import { readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { RAIZ, cargarEnv, env, supabase, telegram, telegramArchivos, claudeAsync, extraerJson, sinPrecios, CAMPO_PRECIO, fotoLigera, dormir } from './lib.mjs';
 import { mandarPost, mandarParaRevision, botones, botonesHecho, fechaBonita, mandarReel, mandarVideo, botonesReel, botonesReelHecho, esVideoUrl, botonesSemanaReels, botonesSemanaReelsHecho } from './revision.mjs';
-import { llevaDiseno, renderizar, fotosConCalidad, MIN_FOTOS } from './diseno.mjs';
+import { llevaDiseno, renderizar, fotosConCalidad, fotosPorSlide, MIN_FOTOS } from './diseno.mjs';
 
 cargarEnv();
 const CHAT = String(env('TELEGRAM_CHAT_ID'));
@@ -200,9 +200,18 @@ async function alBoton(q) {
         form.append(`s${i}`, new Blob([readFileSync(archivo)], { type: 'image/jpeg' }), `slide${i + 1}.jpg`);
         return { type: 'photo', media: `attach://s${i}` };
       });
-      media[0].caption = `🎨 Así sale en ${post.red} (${hecho.formato}). Para cambiar una foto usa 🖼 Ver fotos.`;
+      media[0].caption = `🎨 Así sale en ${post.red} (${hecho.formato}). Para cambiar una foto, contéstale a esa imagen: "quitar", "ponla de foto de abajo de la portada", "cámbiala por una del salón vacío".`;
       form.append('media', JSON.stringify(media));
-      await telegramArchivos('sendMediaGroup', form);
+      const mensajes = await telegramArchivos('sendMediaGroup', form);
+      // Recordamos qué foto del post sale en cada imagen, para entender lo que le contestes.
+      const porSlide = fotosPorSlide(post);
+      mensajes.forEach((m, i) => {
+        const f = porSlide[i];
+        if (f) estado.fotos[m.message_id] = f.length === 1 ? { id, url: f[0], post: msg.message_id } : { id, portada: f, post: msg.message_id };
+      });
+      const llaves = Object.keys(estado.fotos);
+      for (const k of llaves.slice(0, Math.max(0, llaves.length - 400))) delete estado.fotos[k];
+      guardar();
     } catch (e) {
       log('ver diseño falló', e.message);
       return decir(`No pude armar el diseño: ${e.message.slice(0, 300)}`);
@@ -310,9 +319,6 @@ async function guardarFotos(post, media, mensajePost, aviso) {
   const [nuevo] = await supabase(`reserve_posts?id=eq.${encodeURIComponent(post.id)}`, {
     method: 'PATCH', body: { media_urls: media }, prefer: 'return=representation',
   });
-  // Las fotos del álbum viejo ya no corresponden: hay que pedir "Ver fotos" otra vez.
-  for (const [k, f] of Object.entries(estado.fotos)) if (f.id === post.id) delete estado.fotos[k];
-  guardar();
   await telegram('editMessageReplyMarkup', {
     chat_id: CHAT, message_id: mensajePost,
     reply_markup: { inline_keyboard: [[{ text: '📸 Fotos cambiadas: ver la versión nueva abajo', callback_data: 'x:0' }]] },
@@ -338,7 +344,7 @@ async function quitarFoto({ id, url, post: mensajePost }) {
 }
 
 // Cualquier otra instrucción sobre una foto ("cámbiala por una del salón vacío",
-// "ponla de portada"): Claude ve la foto y las del venue que quedan, y decide.
+// "ponla de foto de abajo de la portada"): Claude ve la foto y las del venue que quedan, y decide.
 async function instruccionFoto({ id, url, post: mensajePost }, pedido) {
   const post = await leerPost(id);
   if (!post) return decir('Ese post ya no existe.');
@@ -364,14 +370,17 @@ async function instruccionFoto({ id, url, post: mensajePost }, pedido) {
     const prompt = `Marlon está revisando un post de ${post.red} (${post.formato}) del venue ${post.venue ?? 'Reserve'}.
 Le contestó a una de sus fotos con esta instrucción: "${pedido}"
 
-La foto a la que le contestó está en logs/${dir.split('/').pop()}/actual.jpg (es la número ${pos + 1} de ${post.media_urls.length}; la 1 es la portada).
+La foto a la que le contestó está en logs/${dir.split('/').pop()}/actual.jpg (es la número ${pos + 1} de ${post.media_urls.length}).
+${llevaDiseno(post)
+    ? `Así se arma el carrusel: las fotos 1 y 2 van juntas en la portada (la 1 arriba, la 2 abajo), de la 3 a la ${post.media_urls.length - 1} va una por slide y la ${post.media_urls.length} es el cierre con el nombre del venue.`
+    : 'La foto 1 es la portada.'}
 ${opciones.length ? `Fotos del mismo venue que NO están en el post y puede usar:\n${opciones.map((o) => `- logs/${dir.split('/').pop()}/${o.archivo}`).join('\n')}` : 'No hay más fotos del venue disponibles.'}
 
 Abre y mira las fotos que necesites con la herramienta Read. Luego responde SOLO un JSON, sin texto extra:
-{"accion": "cambiar" | "quitar" | "portada" | "nada", "opcion": "<archivo de la opción elegida, solo si accion es cambiar>", "respuesta": "<una frase corta para Marlon diciendo qué hiciste o por qué no>"}
+{"accion": "cambiar" | "quitar" | "mover" | "nada", "opcion": "<archivo de la opción elegida, solo si accion es cambiar>", "posicion": <número de 1 a ${post.media_urls.length}, solo si accion es mover>, "respuesta": "<una frase corta para Marlon diciendo qué hiciste o por qué no>"}
 - cambiar: reemplazarla por la opción que mejor cumpla lo que pide.
 - quitar: sacarla sin poner otra.
-- portada: moverla al primer lugar.
+- mover: ponerla en otro lugar (posicion). "De portada" o "arriba de la portada" es 1; "abajo de la portada" es 2; "al final" o "de cierre" es la última.
 - nada: si no hay ninguna opción que cumpla lo que pide (explícalo en "respuesta").`;
     const decision = extraerJson(await claudeAsync(prompt));
     let media = [...post.media_urls];
@@ -383,8 +392,11 @@ Abre y mira las fotos que necesites con la herramienta Read. Luego responde SOLO
       if (media.length < 2) return decir('Era la única foto del post; no la quito. Mejor descarta el post.');
       media.splice(pos, 1);
       await excluirFoto(base, post.venue);
-    } else if (decision.accion === 'portada') {
-      media = [media[pos], ...media.filter((_, i) => i !== pos)];
+    } else if (decision.accion === 'mover' || decision.accion === 'portada') {
+      const destino = decision.accion === 'portada' ? 0 : Math.min(Math.max(Number(decision.posicion) - 1, 0), media.length - 1);
+      if (!Number.isInteger(destino)) return decir('No entendí a qué lugar moverla; dime "de portada", "abajo de la portada" o "al final".');
+      const [movida] = media.splice(pos, 1);
+      media.splice(destino, 0, movida);
     } else {
       return decir(decision.respuesta || 'No le cambié nada a las fotos.');
     }
@@ -401,6 +413,9 @@ Abre y mira las fotos que necesites con la herramienta Read. Luego responde SOLO
 async function alMensaje(m) {
   const texto = String(m.text ?? m.caption ?? '').trim();
   const foto = estado.fotos[m.reply_to_message?.message_id];
+  if (foto?.portada) {
+    return decir('Esa es la portada y lleva dos fotos (arriba y abajo). Para cambiar una, toca 🖼 Ver fotos en el post y contéstale a esa foto. Para poner otra en la portada, contéstale a su imagen: "ponla de foto de abajo de la portada".');
+  }
   if (foto) {
     // "quitar" / "esta no" va directo; lo demás lo interpreta Claude viendo las fotos.
     const corto = texto.split(/\s+/).length <= 3;
@@ -408,10 +423,10 @@ async function alMensaje(m) {
     return instruccionFoto(foto, texto);
   }
   if (m.reply_to_message?.photo || m.photo) {
-    return decir('No reconozco esa foto (es de antes o ya la quité). Toca 🖼 Ver fotos en el post y contéstale a la foto con "quitar".');
+    return decir('No reconozco esa foto (es de antes de una actualización del bot o ya la quité). Toca 🖼 Ver fotos o 🎨 Ver diseño otra vez y contéstale a la imagen.');
   }
   if (/^\/(start|ayuda|help)\b/.test(texto)) {
-    return decir('Soy el bot de Reserve.\n\nCada domingo te mando los posts de la semana con botones:\n✅ Aprobar: se publica solo a su hora.\n❌ Descartar: no se publica.\n✏️ Pedir cambio: me escribes qué cambiar y Claude lo reescribe.\n🖼 Ver fotos: todas las fotos del post. Contéstale a una foto para quitarla, cambiarla por otra o ponerla de portada.\n\nCada domingo en la mañana te llegan los reels de la semana (11am y 5pm cada día), cada uno con su video. Descarta los que no te gusten y al final aprueba todos con un botón (sale en Instagram, Facebook y TikTok).\n\n/pendientes: te reenvío los borradores que faltan.');
+    return decir('Soy el bot de Reserve.\n\nCada domingo te mando los posts de la semana con botones:\n✅ Aprobar: se publica solo a su hora.\n❌ Descartar: no se publica.\n✏️ Pedir cambio: me escribes qué cambiar y Claude lo reescribe.\n🖼 Ver fotos y 🎨 Ver diseño: contéstale a una foto o imagen para quitarla, cambiarla por otra o moverla (por ejemplo "ponla de foto de abajo de la portada").\n\nCada domingo en la mañana te llegan los reels de la semana (11am y 5pm cada día), cada uno con su video. Descarta los que no te gusten y al final aprueba todos con un botón (sale en Instagram, Facebook y TikTok).\n\n/pendientes: te reenvío los borradores que faltan.');
   }
   if (/^\/pendientes\b/.test(texto)) {
     const posts = await supabase(`reserve_posts?estado=eq.borrador&fecha_hora=gte.${encodeURIComponent(new Date().toISOString())}&order=fecha_hora.asc&select=*`);
