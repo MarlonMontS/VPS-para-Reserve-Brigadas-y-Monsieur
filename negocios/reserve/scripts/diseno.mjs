@@ -69,6 +69,15 @@ export function specCarrusel(post, venue) {
   };
 }
 
+// Qué fotos del post (tal como están en media_urls) salen en cada slide, en el
+// mismo orden que specCarrusel: portada (1 arriba, 2 abajo), una por slide y la
+// última en el cierre.
+export function fotosPorSlide(post) {
+  const fotos = soloFotos(post.media_urls).slice(0, MAX_FOTOS);
+  if (fotos.length < MIN_FOTOS) return [];
+  return [[fotos[0], fotos[1]], ...fotos.slice(2).map((u) => [u])];
+}
+
 /**
  * Renderiza las slides de un post a JPG en logs/. Devuelve las rutas y una
  * función para borrarlas.

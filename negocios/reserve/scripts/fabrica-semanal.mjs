@@ -1,10 +1,12 @@
-// RES · Fábrica semanal: Claude escribe los 21 posts de la semana siguiente
-// (3 al día × 7 días) y los guarda en Supabase como "borrador".
+// RES · Fábrica semanal: Claude escribe los posts de la semana siguiente
+// (3 al día × 7 días) y los guarda en Supabase como "borrador". Si la semana ya
+// tiene posts (por ejemplo, reprogramados), solo llena las franjas libres y no
+// repite esos venues.
 //
 //   node scripts/fabrica-semanal.mjs            # semana que empieza el próximo lunes
 //   node scripts/fabrica-semanal.mjs 2026-12-07 # semana que empieza ese lunes
 //   node scripts/fabrica-semanal.mjs --prueba   # no guarda nada, solo imprime
-//   node scripts/fabrica-semanal.mjs --forzar   # aunque la semana ya tenga posts
+//   node scripts/fabrica-semanal.mjs --forzar   # las 21 franjas, aunque ya haya posts
 //   node scripts/fabrica-semanal.mjs --sin-framer  # no sincroniza venues antes
 //
 // Antes de escribir, copia los venues de Framer a Supabase (venues-framer.mjs).
@@ -113,15 +115,18 @@ function validar(post, fecha_hora, indice, conFotos, buscarVenue) {
 }
 
 const lunes = args.find((a) => /^\d{4}-\d{2}-\d{2}$/.test(a)) ?? lunesSiguiente();
-const franjas = franjasDeLaSemana(lunes);
-const domingo = franjas.at(-1).slice(0, 10);
+const todas = franjasDeLaSemana(lunes);
+const domingo = todas.at(-1).slice(0, 10);
 
-if (!PRUEBA && !FORZAR) {
-  const ya = await supabase(
-    `reserve_posts?select=id&fecha_hora=gte.${encodeURIComponent(franjas[0])}&fecha_hora=lte.${encodeURIComponent(franjas.at(-1))}&limit=1`,
-  );
-  if (ya.length) salir({ ok: false, motivo: `La semana del ${lunes} ya tiene posts. Usa --forzar.` }, 1);
-}
+// Lo que ya está en la semana (sin contar lo descartado): esas franjas y esos
+// venues no se vuelven a usar.
+const yaEnLaSemana = FORZAR ? [] : await supabase(
+  `reserve_posts?select=fecha_hora,venue&estado=neq.descartado&fecha_hora=gte.${encodeURIComponent(todas[0])}&fecha_hora=lte.${encodeURIComponent(todas.at(-1))}`,
+);
+const ocupadas = new Set(yaEnLaSemana.map((p) => new Date(p.fecha_hora).getTime()));
+const franjas = todas.filter((f) => !ocupadas.has(new Date(f).getTime()));
+const venuesYaUsados = new Set(yaEnLaSemana.map((p) => p.venue).filter(Boolean).map(normalizar));
+if (!franjas.length) salir({ ok: false, motivo: `La semana del ${lunes} ya tiene todas sus franjas ocupadas. Usa --forzar para rehacerla.` }, 1);
 
 let framer = null;
 if (!SIN_FRAMER && process.env.FRAMER_API_KEY) {
@@ -155,8 +160,9 @@ for (const v of listaVenues) {
 const buscarVenue = (nombre) => indiceVenues.get(normalizar(nombre)) ?? null;
 
 // Para el prompt: solo lo útil y recortado (sin links de fotos).
-const paraPrompt = listaVenues
-  .filter((v) => !conFotos || fotosAptas(v).length)
+const disponibles = listaVenues.filter((v) => !conFotos || fotosAptas(v).length);
+const sinRepetir = disponibles.filter((v) => !venuesYaUsados.has(normalizar(v.nombre)));
+const paraPrompt = (sinRepetir.length >= franjas.length ? sinRepetir : disponibles)
   .map((v) => {
     const datos = Object.fromEntries(
       Object.entries(v.datos ?? {})
