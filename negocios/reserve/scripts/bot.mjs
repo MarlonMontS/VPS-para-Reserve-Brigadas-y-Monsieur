@@ -7,13 +7,16 @@
 //   otra instrucción ("cámbiala por una del salón vacío", "ponla de portada") la
 //   interpreta Claude viendo las fotos del venue.
 //   Reels: un mensaje por reel con el video; ✅/❌ actúan en las 3 redes.
-//   Comandos: /pendientes (reenvía los borradores) · /ayuda
+//   Venues del scouting: ✅ Publicar / ❌ Descartar un borrador de Framer;
+//   ✅ Aplicar / 🙈 Ignorar un cambio propuesto a un venue (scripts/scouting.mjs).
+//   Comandos: /pendientes (reenvía los borradores) · /venues · /ayuda
 //
 // Ver qué está haciendo:  sudo journalctl -u reserve-bot -f
 import { readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { RAIZ, cargarEnv, env, supabase, telegram, telegramArchivos, claudeAsync, extraerJson, sinPrecios, CAMPO_PRECIO, fotoLigera, dormir } from './lib.mjs';
 import { mandarPost, mandarParaRevision, botones, botonesHecho, fechaBonita, mandarReel, mandarVideo, botonesReel, botonesReelHecho, esVideoUrl, botonesSemanaReels, botonesSemanaReelsHecho } from './revision.mjs';
+import { publicarBorrador, descartarBorrador, resolverCambio, mandarBorradores, botonesHechoVenue } from './scouting.mjs';
 import { llevaDiseno, renderizar, fotosConCalidad, fotosPorSlide, MIN_FOTOS } from './diseno.mjs';
 
 cargarEnv();
@@ -122,6 +125,34 @@ async function alBotonReel(accion, post, msg, responder, ponerBotones) {
 }
 
 // ------------------------------------------------------------------ botones
+// Botones de los venues del scouting. Tardan (Framer publica el sitio), así que
+// se contesta primero y luego se avisa.
+async function alBotonVenue(accion, id, responder, ponerBotones) {
+  await responder(accion === 'P' ? 'Publicando en reserve.mx… tarda un minuto.' : 'Un momento…');
+  try {
+    if (accion === 'P') {
+      const r = await publicarBorrador(id);
+      if (!r.ok) return decir(r.motivo);
+      await ponerBotones(botonesHechoVenue('✅ Publicado en reserve.mx'));
+      return decir(`✅ ${r.nombre} ya está publicado en reserve.mx. Entra a los carruseles desde la próxima fábrica.`);
+    }
+    if (accion === 'X') {
+      const r = await descartarBorrador(id);
+      if (!r.ok) return decir(r.motivo);
+      await ponerBotones(botonesHechoVenue('❌ Descartado (borrado de Framer)'));
+      return decir(`❌ Borré ${r.nombre} de Framer.`);
+    }
+    const r = await resolverCambio(id, accion === 'K');
+    if (!r.ok) return decir(r.motivo);
+    if (accion === 'k') return ponerBotones(botonesHechoVenue('🙈 Ignorado'));
+    await ponerBotones(botonesHechoVenue(r.accion === 'cerrar' ? '⛔ Quitado de reserve.mx' : '✅ Cambio aplicado'));
+    return decir(r.accion === 'cerrar' ? `⛔ Quité ${r.slug} de reserve.mx (quedó como borrador en Framer).` : `✅ Cambio aplicado a ${r.slug}.`);
+  } catch (e) {
+    log('venue', accion, id, e.message);
+    return decir(`⚠️ No pude hacerlo en Framer: ${e.message}`);
+  }
+}
+
 async function alBoton(q) {
   const [accion, id] = String(q.data ?? '').split(':');
   const msg = q.message;
@@ -129,6 +160,7 @@ async function alBoton(q) {
   const ponerBotones = (reply_markup) =>
     telegram('editMessageReplyMarkup', { chat_id: CHAT, message_id: msg.message_id, reply_markup }).catch(() => {});
 
+  if (['P', 'X', 'K', 'k'].includes(accion) && /^[\w-]{1,40}$/.test(id ?? '')) return alBotonVenue(accion, id, responder, ponerBotones);
   if ((accion === 'S' || accion === 's') && /^\d{4}-\d{2}-\d{2}$/.test(id ?? '')) return alBotonSemana(accion, id, responder, ponerBotones);
   if (accion === 'x' || !/^[0-9a-f-]{36}$/i.test(id ?? '')) return responder('Este mensaje ya no tiene acciones.');
   const post = await leerPost(id);
@@ -426,7 +458,12 @@ async function alMensaje(m) {
     return decir('No reconozco esa foto (es de antes de una actualización del bot o ya la quité). Toca 🖼 Ver fotos o 🎨 Ver diseño otra vez y contéstale a la imagen.');
   }
   if (/^\/(start|ayuda|help)\b/.test(texto)) {
-    return decir('Soy el bot de Reserve.\n\nCada domingo te mando los posts de la semana con botones:\n✅ Aprobar: se publica solo a su hora.\n❌ Descartar: no se publica.\n✏️ Pedir cambio: me escribes qué cambiar y Claude lo reescribe.\n🖼 Ver fotos y 🎨 Ver diseño: contéstale a una foto o imagen para quitarla, cambiarla por otra o moverla (por ejemplo "ponla de foto de abajo de la portada").\n\nCada domingo en la mañana te llegan los reels de la semana (11am y 5pm cada día), cada uno con su video. Descarta los que no te gusten y al final aprueba todos con un botón (sale en Instagram, Facebook y TikTok).\n\n/pendientes: te reenvío los borradores que faltan.');
+    return decir('Soy el bot de Reserve.\n\nCada domingo te mando los posts de la semana con botones:\n✅ Aprobar: se publica solo a su hora.\n❌ Descartar: no se publica.\n✏️ Pedir cambio: me escribes qué cambiar y Claude lo reescribe.\n🖼 Ver fotos y 🎨 Ver diseño: contéstale a una foto o imagen para quitarla, cambiarla por otra o moverla (por ejemplo "ponla de foto de abajo de la portada").\n\nCada domingo en la mañana te llegan los reels de la semana (11am y 5pm cada día), cada uno con su video. Descarta los que no te gusten y al final aprueba todos con un botón (sale en Instagram, Facebook y TikTok).\n\nVenues: cada semana el scouting sube venues nuevos a Framer como borrador y te los manda aquí. ✅ Publicar los pone en reserve.mx; ❌ Descartar los borra. Si propone cambios a un venue que ya existe, solo se aplican si tocas ✅ Aplicar.\n\n/pendientes: te reenvío los borradores que faltan.\n/venues: te mando los venues que siguen en borrador en Framer.');
+  }
+  if (/^\/venues\b/.test(texto)) {
+    await decir('Buscando los borradores en Framer…');
+    try { await mandarBorradores(); } catch (e) { await decir(`⚠️ No pude leer Framer: ${e.message}`); }
+    return;
   }
   if (/^\/pendientes\b/.test(texto)) {
     const posts = await supabase(`reserve_posts?estado=eq.borrador&fecha_hora=gte.${encodeURIComponent(new Date().toISOString())}&order=fecha_hora.asc&select=*`);
@@ -446,7 +483,7 @@ async function alMensaje(m) {
     return;
   }
   if (estado.cambio && texto) return aplicarCambio(texto);
-  return decir('Usa los botones de cada post, o /pendientes para ver los borradores. /ayuda para más.');
+  return decir('Usa los botones de cada post, o /pendientes para ver los borradores (/venues para los venues). /ayuda para más.');
 }
 
 // -------------------------------------------------------------------- ciclo

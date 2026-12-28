@@ -26,6 +26,7 @@ negocios/                  Lo que termina en /opt/negocios/<negocio>
     scripts/diseno.mjs            carruseles con el diseño de Reserve (portada y cierre)
     scripts/bot.mjs               bot de Telegram para revisar y aprobar borradores
     scripts/reels.mjs             14 reels de la semana con CODE ART (repo code-art) → borrador
+    scripts/scouting.mjs          venues del scouting semanal (repo reserve-scouting) → Framer como borrador
     carrusel/                     generador de carruseles (plantillas, fuentes, render, calidad)
   brigadas/                CLAUDE.md, .env.example, reglas.json, remotion/, clips/, listos/
     remotion/              Plantilla1 y Plantilla2 (1080×1920), render.mjs

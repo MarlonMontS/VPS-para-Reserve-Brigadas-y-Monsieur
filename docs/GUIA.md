@@ -234,6 +234,31 @@ se descartaron. Bitácora: `logs/reels.log` y `logs/reel-<día>-<hora>.log`.
 Para cambiar el estilo de los reels (CTA, voz, colores) edita
 `preferencias.md` en el repo `code-art`.
 
+**F. Venues nuevos cada semana (scouting).** Cada sábado una tarea programada de
+Claude Code en la nube (con tu plan, no con la llave de Anthropic del servidor)
+abre el repo privado `MarlonMontS/reserve-scouting`, sigue su `CLAUDE.md` y sus
+`reglas/` y hace el scouting de la semana: 3 venues nuevos de `estado/cola.md`
+y la revisión de 5 venues publicados. Deja cada venue en el bucket privado
+`scouting` de Supabase. Cada día a las 7pm **RES · Venues del scouting** corre
+`scripts/scouting.mjs`, que:
+- sube los venues nuevos a Framer **como borrador** y te los manda a Telegram con
+  **✅ Publicar en reserve.mx** (lo saca de borrador y publica el sitio) y
+  **❌ Descartar** (lo borra de Framer);
+- te manda los cambios a venues existentes con **✅ Aplicar** / **🙈 Ignorar** (y
+  **⛔ Quitar de reserve.mx** si cerró). Nada cambia en Framer sin tu botón;
+- deja `estado/catalogo.json` en el bucket para que la siguiente sesión sepa qué hay.
+
+En Telegram, **/venues** te manda los venues que siguen en borrador en Framer
+para publicarlos o descartarlos. Ojo: publicar desde el bot publica el sitio
+completo, con cualquier otro cambio que tengas a medias en Framer.
+
+Para cambiar prioridades (qué ciudad sigue, sacar o meter un venue), edita
+`estado/cola.md` del repo `reserve-scouting`. Lo que pasó en cada corrida queda
+en `estado/bitacora.md`. Probar sin tocar nada:
+```bash
+cd /opt/negocios/reserve && sudo -u reserve -H node scripts/scouting.mjs --prueba
+```
+
 ## Paso 6: Brigadas
 
 ### A. Videos diarios con Remotion
