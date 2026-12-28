@@ -1,0 +1,97 @@
+{
+  "name": "RES · Venues del scouting",
+  "nodes": [
+    {
+      "id": "79a1399d-c9a0-4d37-a7a5-08a557c19936",
+      "name": "Cada día 7pm",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 19 * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "b562c66d-7678-476e-be0d-fa2b6f01be11",
+      "name": "Correr en el servidor",
+      "type": "n8n-nodes-base.ssh",
+      "typeVersion": 1,
+      "position": [
+        260,
+        300
+      ],
+      "parameters": {
+        "authentication": "privateKey",
+        "command": "cd /opt/negocios/reserve && node scripts/scouting.mjs",
+        "cwd": "/opt/negocios/reserve"
+      }
+    },
+    {
+      "id": "cec6685b-f134-4ae6-9c9a-f5ee4c790878",
+      "name": "Revisar resultado",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        520,
+        300
+      ],
+      "parameters": {
+        "jsCode": "// Lee la última línea del script (JSON). Si falló, lanza error:\n// así se dispara el flujo de errores de este negocio y te llega el aviso.\nconst salida = [];\nfor (const item of $input.all()) {\n  const { code, stdout = '', stderr = '' } = item.json;\n  const ultima = String(stdout).trim().split('\\n').pop() || '';\n  let r;\n  try { r = JSON.parse(ultima); }\n  catch { throw new Error(`El script no devolvió JSON (código ${code}). ${String(stderr).slice(-600)}`); }\n  if (code !== 0 || r.ok === false) {\n    throw new Error(`${r.motivo || JSON.stringify(r.errores || r).slice(0, 900)} ${String(stderr).slice(-300)}`.trim());\n  }\n  salida.push({ json: r });\n}\nreturn salida;"
+      }
+    },
+    {
+      "id": "b9ea51e8-259d-40ef-bb3e-83c9382ae2de",
+      "name": "Nota",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "content": "## RES · Venues del scouting\nCada día a las 7pm recibe lo que dejó la sesión semanal de scouting (repo **reserve-scouting**, bucket `scouting` de Supabase): sube los venues nuevos a Framer **como borrador** y te los manda a Telegram con ✅ Publicar / ❌ Descartar; los cambios a venues existentes llegan con ✅ Aplicar / 🙈 Ignorar. También deja la foto del catálogo (`estado/catalogo.json`) para la siguiente sesión.\n\n**Al importar:** en el nodo SSH elige **RES · SSH**. En Settings elige **RES · Errores** como *Error workflow*. Etiqueta **Reserve**.",
+        "height": 260,
+        "width": 520
+      }
+    }
+  ],
+  "connections": {
+    "Cada día 7pm": {
+      "main": [
+        [
+          {
+            "node": "Correr en el servidor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Correr en el servidor": {
+      "main": [
+        [
+          {
+            "node": "Revisar resultado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Mexico_City",
+    "saveManualExecutions": true
+  }
+}

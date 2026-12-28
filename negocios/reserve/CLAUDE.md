@@ -48,6 +48,10 @@ reales. Estas reglas aplican cuando no hay ejemplos:
   preferencias.md). Cada reel son 3 filas `formato='reel'` (instagram, facebook,
   tiktok) con el mismo video en el bucket `reels`; en Telegram se aprueban las 3
   de una vez, o toda la semana con un botón.
+- `scripts/scouting.mjs`: recibe lo que deja el scouting semanal (repo
+  `reserve-scouting`, bucket privado `scouting`): sube venues nuevos a Framer
+  como borrador y los manda a Telegram para publicarlos; los cambios a venues
+  existentes solo se aplican con el botón de Marlon.
 - `scripts/avisar.mjs`: avisos de n8n a Telegram.
 - Datos en Supabase, tabla `reserve_posts`. Llaves en `.env` (nunca lo leas ni
   lo copies a otro lado).
